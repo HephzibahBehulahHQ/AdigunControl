@@ -28,6 +28,10 @@ test('operations preview assets are private and require a verified Access sessio
   const response = await worker.fetch(request, env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  assert.match(response.headers.get('content-security-policy'), /default-src 'none'; script-src 'self'/);
+  assert.match(response.headers.get('content-security-policy'), /connect-src 'self'/);
+  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  assert.match(response.headers.get('permissions-policy'), /camera=\(\)/);
   assert.equal(await response.text(), 'Operations overview');
 });
 
