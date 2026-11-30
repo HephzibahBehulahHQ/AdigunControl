@@ -264,6 +264,24 @@ async function loadRelease() {
   if (location.hash === '#releases') renderView();
 }
 
+async function loadIncidents() {
+  try {
+    data.incidents = await read('/api/admin/incidents');
+    if (data.incidents.status === 'observed') {
+      const count = data.incidents.events.length;
+      element('incidents-summary').textContent = count + (count === 1 ? ' Access denial' : ' Access denials');
+      if (count) data.rows.push({
+        id: 'access-denials', title: 'Cloudflare Access denials', environment,
+        status: 'Review', tone: 'warning', description: count + ' denied authentication attempts in the latest records.'
+      });
+    }
+  } catch {
+    element('incidents-summary').textContent = 'Feed unavailable';
+  }
+  renderQueue();
+  if (location.hash === '#incidents') renderView();
+}
+
 const titles = {overview: 'Operations overview', users: 'Users', releases: 'Releases', incidents: 'Incidents', audit: 'Audit Log'};
 function renderView() {
   const key = location.hash.slice(1);
@@ -314,7 +332,23 @@ function renderView() {
     detail.append(link);
   }
   if (view === 'incidents') {
-    detail.append(node('p', sample ? 'No open sample incidents.' : 'Cloudflare Access denial and incident feeds are unavailable in this console.'));
+    const incident = data.incidents;
+    if (sample) detail.append(node('p', 'No open sample incidents.'));
+    else if (incident?.status === 'observed') {
+      detail.append(node('p', 'Cloudflare Access denials for this hostname. Checked ' + new Date(incident.checkedAt).toLocaleString()));
+      detail.append(node('p', incident.truncated ? 'Showing matches from the latest 100 account events in the last 24 hours.' : 'Showing matches from the last 24 hours.'));
+      if (!incident.events.length) detail.append(node('p', 'No denials in the returned records.'));
+      const events = node('ul');
+      for (const event of incident.events) {
+        events.append(node('li', new Date(event.createdAt).toLocaleString() + (event.rayId ? ' · Ray ID ' + event.rayId : '')));
+      }
+      detail.append(events);
+    } else detail.append(node('p', 'Cloudflare Access denial feed is unavailable.'));
+    if (incident?.source) {
+      const link = node('a', 'Open Cloudflare Access logs');
+      link.href = incident.source;
+      detail.append(link);
+    }
   }
   if (view === 'audit') {
     const list = node('ul', undefined, 'activity');
@@ -357,7 +391,7 @@ if (sample) {
         if (element('confirmation').open && !submitting) element('confirmation').close();
       }, Math.max(0, Math.min(2147483647, Date.parse(session.expiresAt) - Date.now())));
     }
-    await Promise.allSettled([loadAccounts(), loadAudit(), loadRelease()]);
+    await Promise.allSettled([loadAccounts(), loadAudit(), loadRelease(), loadIncidents()]);
   } catch {
     showAccess('Access unverified');
     element('subtitle').textContent = 'Unable to verify the current session.';
