@@ -66,12 +66,14 @@ function feedback(message = '') {
   status.hidden = !message;
 }
 
-function activityList(records) {
+function activityList(records, includeDetails = false) {
   if (!records.length) return [node('li', sample ? 'No sample activity.' : 'No account operations returned.')];
-  return records.map(({title, context}) => {
+  return records.map(({title, context, target, reason}) => {
     const entry = node('li');
     const text = node('span');
     text.append(node('strong', title), node('small', context));
+    if (includeDetails && target) text.append(node('small', 'Target ' + target));
+    if (includeDetails && reason) text.append(node('small', 'Reason ' + reason));
     entry.append(icon('log'), text);
     return entry;
   });
@@ -156,7 +158,7 @@ function renderReview(item) {
 }
 
 function openConfirmation(item) {
-  pending = item;
+  pending = {...item, requestId: crypto.randomUUID()};
   const confirmation = (item.action === 'allow_login' ? 'ALLOW LOGIN ' : 'PAUSE LOGIN ') + item.email;
   element('confirm-form').reset();
   element('confirm-error').textContent = '';
@@ -185,15 +187,15 @@ element('confirm-form').addEventListener('submit', async (event) => {
   try {
     const result = await read('/api/admin/accounts', {
       method: 'POST', headers: {'content-type': 'application/json'},
-      body: JSON.stringify({user_id: item.id, action: item.action, confirmation, reason})
+      body: JSON.stringify({user_id: item.id, action: item.action, confirmation, reason, request_id: item.requestId})
     });
     element('confirmation').close();
     selected = null;
     renderReview(null);
-    feedback([result.message, result.audit_warning].filter(Boolean).join(' '));
+    feedback([result.message, result.audit_warning, result.request_id && 'Request ' + result.request_id].filter(Boolean).join(' '));
     await Promise.allSettled([loadAccounts(data.page), loadAudit()]);
   } catch {
-    element('confirm-error').textContent = 'The outcome could not be confirmed. Review the account and audit log before retrying.';
+    element('confirm-error').textContent = 'Review the account and audit log for request ' + item.requestId + ' before starting another operation.';
   } finally {
     submitting = false;
     controls.forEach((control) => { control.disabled = false; });
@@ -233,7 +235,9 @@ async function loadAudit() {
     data.auditAvailable = true;
     data.activity = (result.operations || []).map((record) => ({
       title: (record.action === 'allow_login' ? 'Restore sign-ins' : 'Pause sign-ins') + ' · ' + record.status,
-      context: [record.actor_email, new Date(record.created_at).toLocaleString(), environment].filter(Boolean).join(' · ')
+      context: [record.actor_email, new Date(record.created_at).toLocaleString(), environment, record.id && 'Request ' + record.id].filter(Boolean).join(' · '),
+      target: record.target_user_id,
+      reason: record.reason
     }));
   } catch {
     data.auditAvailable = false;
@@ -352,7 +356,7 @@ function renderView() {
   }
   if (view === 'audit') {
     const list = node('ul', undefined, 'activity');
-    list.append(...activityList(data.activity));
+    list.append(...activityList(data.activity, true));
     detail.append(sample || data.auditAvailable ? list : node('p', 'The account audit feed is unavailable.'));
   }
 }

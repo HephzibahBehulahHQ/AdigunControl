@@ -4,6 +4,9 @@ const PROTECTED=new Set([OWNER,'adminhephzibahbehulah@gmail.com']);
 const ACCESS={ADIGUN_ACCESS_TEAM_DOMAIN:'https://wispy-salad-ae7d.cloudflareaccess.com',ADIGUN_ACCESS_AUD:'726c315523aa5e026b1187fac0c0ddf15605f2e838bfd1ea120333b4fb9c6ffd',ADIGUN_ADMIN_EMAIL:OWNER};
 const json=(data,status=200)=>Response.json(data,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}});
 const account=u=>({id:u.id,email:u.email||'',created_at:u.created_at,last_sign_in_at:u.last_sign_in_at,email_confirmed_at:u.email_confirmed_at,banned_until:u.banned_until,owner:PROTECTED.has(String(u.email||'').toLowerCase())});
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const operations='/rest/v1/hb_admin_operations';
+const messageFor=action=>action==='pause_login_24h'?'New sign-ins are paused for 24 hours. Existing access tokens can remain valid until expiry.':'New sign-ins are allowed.';
 export function createAccountService({readEnv,verify=verifyCloudflareAccessJwt,fetcher=fetch,accessAudience=ACCESS.ADIGUN_ACCESS_AUD,readOnly=false}){
  return async function(request){
   if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed'},405);
@@ -26,18 +29,47 @@ export function createAccountService({readEnv,verify=verifyCloudflareAccessJwt,f
    if(Number(request.headers.get('content-length')||0)>4096)return json({error:'Request too large'},413);
    const text=await request.text();if(text.length>4096)return json({error:'Request too large'},413);
    let body;try{body=JSON.parse(text);}catch{return json({error:'Invalid JSON'},400);}
-   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.user_id||'')||!['pause_login_24h','allow_login'].includes(body.action))return json({error:'Invalid account action'},400);
-   const user=await api('/auth/v1/admin/users/'+body.user_id);if(account(user).owner)return json({error:'The owner account is protected from this action'},403);
+   if(!body||!uuid.test(body.user_id||'')||!['pause_login_24h','allow_login'].includes(body.action))return json({error:'Invalid account action'},400);
+   if(body.request_id!==undefined&&!uuid.test(body.request_id||''))return json({error:'Invalid operation request ID'},400);
+   const targetId=body.user_id.toLowerCase();
+   const targetPath='/auth/v1/admin/users/'+targetId;
+   const user=await api(targetPath);if(account(user).owner)return json({error:'The owner account is protected from this action'},403);
    const reason=typeof body.reason==='string'?body.reason.trim():'';if(reason.length<10||reason.length>500)return json({error:'Provide an audit reason of 10 to 500 characters'},400);
    const confirmation=(body.action==='pause_login_24h'?'PAUSE LOGIN ':'ALLOW LOGIN ')+String(user.email||'').trim();if(body.confirmation!==confirmation)return json({error:'Confirmation must name the exact action and account email'},400);
    const actorEmail=String(identity.identity?.email||OWNER).trim().toLowerCase();if(!PROTECTED.has(actorEmail))return json({error:'Owner authentication required'},401);
-   const audit=await api('/rest/v1/hb_admin_operations',{method:'POST',headers:{Prefer:'return=representation'},body:JSON.stringify({actor_email:actorEmail,target_user_id:body.user_id,action:body.action,reason,status:'requested'})});const auditId=audit?.[0]?.id;if(!auditId)throw Error('Audit recording failed');
+   const requestId=body.request_id?.toLowerCase()||crypto.randomUUID();
+   const auditPath=operations+'?id=eq.'+requestId;
+   const audit=await api(operations+'?on_conflict=id',{
+    method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=representation'},
+    body:JSON.stringify({id:requestId,actor_email:actorEmail,target_user_id:targetId,action:body.action,reason,status:'requested'})
+   });
+   if(Array.isArray(audit)&&audit.length===0){
+    const [previous]=await api(auditPath+'&select=actor_email,target_user_id,action,reason,status');
+    if(!previous||previous.actor_email!==actorEmail||previous.target_user_id!==targetId||previous.action!==body.action||previous.reason!==reason){
+     return json({error:'Operation ID was already used for a different request'},409);
+    }
+    if(previous.status==='succeeded')return json({request_id:requestId,status:'succeeded',message:'This operation already succeeded. Refresh the account to see its current state.'});
+    if(previous.status==='failed')return json({request_id:requestId,error:'This operation failed. Review the account before starting a new operation.'},409);
+    return json({request_id:requestId,error:'The operation is pending or its outcome is unconfirmed. Review the audit log before starting a new operation.'},409);
+   }
+   if(audit?.[0]?.id!==requestId)throw Error('Audit recording failed');
    let updated;
-   try{updated=await api('/auth/v1/admin/users/'+body.user_id,{method:'PUT',body:JSON.stringify({ban_duration:body.action==='pause_login_24h'?'24h':'none'})});}
-   catch(error){await api('/rest/v1/hb_admin_operations?id=eq.'+auditId,{method:'PATCH',body:JSON.stringify({status:'failed'})}).catch(()=>{});throw error;}
+   const finalize=status=>api(auditPath,{method:'PATCH',body:JSON.stringify({status})});
+   const unconfirmed=()=>json({request_id:requestId,error:'Account change could not be confirmed. Check the account and audit log before starting a new operation.'},502);
+   try{updated=await api(targetPath,{method:'PUT',body:JSON.stringify({ban_duration:body.action==='pause_login_24h'?'24h':'none'})});}
+   catch(error){
+    if(![400,401,403,404,422].includes(error.status))return unconfirmed();
+    await finalize('failed').catch(()=>{});
+    return json({request_id:requestId,error:'Account provider rejected the operation'},502);
+   }
+   const banUntil=Date.parse(updated?.banned_until);
+   const verifiedState=body.action==='pause_login_24h'
+    ?banUntil>Date.now()
+    :updated?.banned_until==null||(Number.isFinite(banUntil)&&banUntil<=Date.now());
+   if(updated?.id!==targetId||!verifiedState)return unconfirmed();
    let auditWarning;
-   try{await api('/rest/v1/hb_admin_operations?id=eq.'+auditId,{method:'PATCH',body:JSON.stringify({status:'succeeded'})});}catch{auditWarning='The account change succeeded, but the audit entry could not be finalized. Review the requested operation before retrying.';}
-   return json({account:account(updated),audit_warning:auditWarning,message:body.action==='pause_login_24h'?'New sign-ins are paused for 24 hours. Existing access tokens can remain valid until expiry.':'New sign-ins are allowed.'});
+   try{await finalize('succeeded');}catch{auditWarning='The account change succeeded, but the audit entry could not be finalized. Review the requested operation before retrying.';}
+   return json({account:account(updated),request_id:requestId,status:'succeeded',audit_warning:auditWarning,message:messageFor(body.action)});
   }catch(error){return json({error:'Account provider request failed',provider_status:Number.isInteger(error.status)?error.status:undefined},502);}
  };
 }
