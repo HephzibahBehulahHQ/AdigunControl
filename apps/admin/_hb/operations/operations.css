@@ -83,6 +83,8 @@ tr:has(button:hover), tr:has(button[aria-pressed="true"]) { background: color-mi
 .review .note { margin: 1.3125rem 0 2rem; font-style: italic; font-size: 1.3125rem; color: var(--muted); }
 .review button, .dialog-actions button { width: 100%; border: 2px solid #d7dce7; background: transparent; border-radius: .75rem; min-height: 3.8125rem; font-weight: 700; font-size: 1.4375rem; }
 .review button + button { margin-top: .875rem; }
+.review label { display: block; margin: 1.25rem 0 1rem; color: var(--muted); }
+.review input { display: block; width: 100%; margin-top: .5rem; padding: .65rem; background: var(--hb-surface); border: 1px solid var(--line); border-radius: .375rem; }
 button.primary { background: var(--hb-accent); border: 1px solid #648dff; }
 .review button:hover:not(:disabled), .dialog-actions button:hover:not(:disabled) { filter: brightness(1.2); }
 #feedback, .review > div > p { margin-top: 1rem; color: var(--muted); font-size: 1.125rem; }

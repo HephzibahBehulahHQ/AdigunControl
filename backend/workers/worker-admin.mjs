@@ -1,6 +1,7 @@
 import platform, {Sandbox} from './worker-platform.mjs';
 
 export {Sandbox};
+export {AdminApprovalLedger} from './admin-approval-ledger.mjs';
 
 export default {
   async fetch(request, env, ctx) {

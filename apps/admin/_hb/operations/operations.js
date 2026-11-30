@@ -141,6 +141,10 @@ function renderReview(item) {
   }
   review.append(details);
   if (item.description) review.append(node('p', item.description));
+  if (item.approval) {
+    renderValidationApproval(review, item.approval);
+    return;
+  }
   if (!item.action) return;
   review.append(node('p', sample ? 'Drafted by Adigun AI' : 'Reviewed by the signed-in owner', 'note'));
   if (sample && item.status !== 'Needs approval') return;
@@ -155,6 +159,51 @@ function renderReview(item) {
     }
   }));
   if (!sample && environment === 'Preview') review.append(node('p', 'Account changes are disabled on protected preview.'));
+}
+
+function renderValidationApproval(review, run) {
+  const confirmation = 'RERUN ' + run.id + ' ATTEMPT ' + run.attempt;
+  const label = node('label', 'Type ' + confirmation + ' to approve or reject');
+  const input = node('input');
+  input.autocomplete = 'off';
+  label.append(input);
+  review.append(label);
+  const statuses = {
+    'awaiting-decision': 'Awaiting owner decision.',
+    rejected: 'Rejected. No rerun requested.',
+    dispatching: 'Approval recorded. Checking whether GitHub accepted the request.',
+    submitted: 'GitHub accepted the request. Check for a new attempt.',
+    unconfirmed: 'GitHub has not confirmed a new attempt.',
+    failed: 'GitHub rejected the rerun request.',
+    verified: 'GitHub reports a new run attempt.'
+  };
+  async function decide(decision) {
+    if (decision !== 'status' && input.value !== confirmation) {
+      feedback('Enter the exact confirmation.');
+      return;
+    }
+    const controls = [...review.querySelectorAll('button')];
+    controls.forEach(control => { control.disabled = true; });
+    try {
+      const outcome = await read('/api/admin/approvals', {
+        method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({action: 'rerun_failed_validation', decision, runId: run.id,
+          attempt: run.attempt, commit: run.commit, confirmation})
+      });
+      feedback(statuses[outcome.status] || 'Approval outcome unavailable.');
+      if (outcome.status !== 'awaiting-decision') {
+        controls[0].hidden = true;
+        controls[1].hidden = true;
+        label.hidden = true;
+      }
+    } catch (error) {
+      feedback(error.message);
+    } finally {
+      controls.forEach(control => { control.disabled = false; });
+    }
+  }
+  review.append(button('Approve action', () => decide('approve'), 'primary'),
+    button('Reject', () => decide('reject')), button('Check outcome', () => decide('status')));
 }
 
 function openConfirmation(item) {
@@ -331,6 +380,24 @@ function renderView() {
         runs.append(entry);
       }
       detail.append(runs);
+      const candidates = data.release.approvalCandidates;
+      if (Array.isArray(candidates) && candidates.length) {
+        detail.append(node('h2', 'Failed preview validations'));
+        const failures = node('ul');
+        for (const run of candidates) {
+          const entry = node('li');
+          const link = node('a', 'GitHub run #' + run.id + ' · ' + run.commit.slice(0, 8));
+          link.href = run.url;
+          entry.append(link, document.createTextNode(' '), button('Review failed jobs', () => selectItem({
+            id: 'rerun-' + run.id, title: 'Rerun failed Admin validation jobs', environment,
+            status: 'Run #' + run.id + ' · attempt ' + run.attempt,
+            description: 'Rerun failed validation jobs for ' + run.commit + '.',
+            approval: run
+          })));
+          failures.append(entry);
+        }
+        detail.append(failures);
+      } else if (candidates === null) detail.append(node('p', 'Failed preview validations are unavailable.'));
     }
     const link = node('a', 'Open AdigunControl GitHub Actions');
     link.href = 'https://github.com/HephzibahBehulahHQ/AdigunControl/actions';

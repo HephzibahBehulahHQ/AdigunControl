@@ -5,6 +5,7 @@ import {assetCacheHeaders} from './cache-policy.mjs';
 import {adminSecurity,privateHeaders} from './admin-security.mjs';
 import {adminReleases} from './admin-releases.mjs';
 import {adminIncidents} from './admin-incidents.mjs';
+import {adminApprovals} from './admin-approvals.mjs';
 const ROOT='hephzibahbehulah.com';
 const ADMIN='admin.'+ROOT;
 const PUBLIC=new Map([['engineering.'+ROOT,'engineering'],['cyber.'+ROOT,'cyber']]);
@@ -48,6 +49,7 @@ export function resolveRoute(url){
   if(privateHost&&path==='/api/admin/repositories')return {kind:'admin-repositories',privateHost:true};
   if(privateHost&&path==='/api/admin/releases')return {kind:'admin-releases',privateHost:true};
   if(privateHost&&path==='/api/admin/incidents')return {kind:'admin-incidents',privateHost:true};
+  if(privateHost&&path==='/api/admin/approvals')return {kind:'admin-approvals',privateHost:true};
   if(privateHost&&['/api/admin/security','/api/admin/security/session'].includes(path))return {kind:'admin-security',privateHost:true};
   if(privateHost&&['/api/admin/accounts','/api/admin/accounts/events','/api/admin/accounts/operations'].includes(path))return {kind:'admin-accounts',privateHost:true};
   if(!privateHost&&path.startsWith('/api/')&&!MAIN.has(host))return {kind:'reject',status:404};
@@ -95,6 +97,7 @@ export function createPlatform({legacy,verifyAdmin,cyberAI,accountAdmin,memberAu
       if(verified.ok&&route.kind==='admin-repositories')return adminRepositories(request,env,verified);
       if(verified.ok&&route.kind==='admin-releases')return adminReleases(request,env,verified);
       if(verified.ok&&route.kind==='admin-incidents')return adminIncidents(request,env,verified);
+      if(verified.ok&&route.kind==='admin-approvals')return adminApprovals(request,env,verified);
       if(verified.ok&&route.kind==='admin-security')return adminSecurity(request,env,verified);
       if(!verified.ok){console.warn('HB_PRIVATE_ACCESS_DENIED',verified.code||'configuration_or_identity_rejected');return reply(verified.status||401,'Private workspace. Sign in through Cloudflare Access.');}
     }

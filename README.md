@@ -12,6 +12,8 @@ Public marketing pages and individual product deployments use their own reposito
 
 Cloudflare Access and the Worker both enforce sign-in. The configured administrator is the Owner. Optional `ADIGUN_ADMIN_ROLES` configuration maps lowercase email addresses to `Operator` or `Viewer`. Operators can use the account and incident views. Viewers can see release evidence and their own session. Legacy tools remain Owner-only. Account access for Operators also requires the role mapping in the account Edge Function. Preview account writes stay disabled.
 
+Preview validation approvals use the dedicated `ADIGUN_GITHUB_APPROVAL_TOKEN` secret. Scope it to Actions write for AdigunControl only. The executor accepts failed attempts of the Admin validation workflow on the preview validation branch and records each owner decision before contacting GitHub.
+
 ## Verified release state — 25 November 2026
 
 - PR #7 is merged as `9c3e38435454ea1ff7197709f472bc68a30a5f1e`. GitHub validation run `45516416913` passed the Admin tests, standalone asset build, and protected-entry checks. The floating Adigun BOT controls are verified in source; this run did not deploy the Admin Worker or verify the live interface.

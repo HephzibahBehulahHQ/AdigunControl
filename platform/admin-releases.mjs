@@ -1,3 +1,5 @@
+import {eligiblePreviewValidation, previewValidationBranch} from './admin-approvals.mjs';
+
 const repository = 'HephzibahBehulahHQ/AdigunControl';
 const github = 'https://api.github.com/repos/' + repository;
 const commitPattern = /^[a-f0-9]{40}$/i;
@@ -24,9 +26,9 @@ export async function adminReleases(request, env, verified, fetcher = fetch) {
   const result = {commit, checkedAt, verification: commit ? 'unavailable' : 'missing-build', runs: []};
   if (!commit) return reply(result);
 
-  try {
+  const list = async params => {
     const url = new URL(github + '/actions/workflows/admin-validation.yml/runs');
-    url.search = new URLSearchParams({head_sha: commit, per_page: '20'});
+    url.search = new URLSearchParams(params);
     const headers = {'accept': 'application/vnd.github+json', 'user-agent': 'AdigunControl'};
     if (env.GITHUB_TOKEN) headers.authorization = 'Bearer ' + env.GITHUB_TOKEN;
     let response = await fetcher(url, {headers, redirect: 'manual', signal: AbortSignal.timeout(8000)});
@@ -34,13 +36,23 @@ export async function adminReleases(request, env, verified, fetcher = fetch) {
       delete headers.authorization;
       response = await fetcher(url, {headers, redirect: 'manual', signal: AbortSignal.timeout(8000)});
     }
-    if (!response.ok) return reply(result);
+    if (!response.ok) throw new Error('GitHub workflow runs unavailable');
     const {workflow_runs: runs} = await response.json();
-    if (!Array.isArray(runs)) return reply(result);
-    result.runs = runs.filter(run => run?.head_sha?.toLowerCase() === commit && Number.isSafeInteger(run.id) && run.id > 0)
-      .map(({id, status, conclusion, created_at}) => ({
-        id, status, conclusion, createdAt: created_at, url: 'https://github.com/' + repository + '/actions/runs/' + id
-      }));
+    if (!Array.isArray(runs)) throw new Error('Unexpected GitHub workflow response');
+    return runs;
+  };
+  const describe = ({id, status, conclusion, created_at, run_attempt, head_sha}) => ({
+    id, status, conclusion, createdAt: created_at, attempt: run_attempt, commit: head_sha,
+    url: 'https://github.com/' + repository + '/actions/runs/' + id
+  });
+  const candidates = new URL(request.url).hostname === 'admin-preview.hephzibahbehulah.com' && verified.identity.role === 'Owner'
+    ? list({branch: previewValidationBranch, event: 'push', status: 'failure', per_page: '10'})
+        .then(runs => { result.approvalCandidates = runs.filter(eligiblePreviewValidation).map(describe); })
+        .catch(() => { result.approvalCandidates = null; })
+    : null;
+  try {
+    const runs = await list({head_sha: commit, per_page: '20'});
+    result.runs = runs.filter(run => typeof run?.head_sha === 'string' && run.head_sha.toLowerCase() === commit && Number.isSafeInteger(run.id) && run.id > 0).map(describe);
     const latest = result.runs[0];
     result.verification = !latest ? 'no-matching-run'
       : latest.status !== 'completed' ? 'pending'
@@ -48,5 +60,6 @@ export async function adminReleases(request, env, verified, fetcher = fetch) {
   } catch {
     // Report unavailable evidence without exposing credentials or upstream errors.
   }
+  await candidates;
   return reply(result);
 }

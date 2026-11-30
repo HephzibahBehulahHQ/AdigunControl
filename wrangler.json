@@ -67,6 +67,10 @@
       {
         "class_name": "Sandbox",
         "name": "Sandbox"
+      },
+      {
+        "class_name": "AdminApprovalLedger",
+        "name": "ADMIN_APPROVALS"
       }
     ]
   },
@@ -76,6 +80,10 @@
         "Sandbox"
       ],
       "tag": "adigun-sandbox-v1"
+    },
+    {
+      "new_sqlite_classes": ["AdminApprovalLedger"],
+      "tag": "adigun-approvals-v1"
     }
   ],
   "vars": {
