@@ -18,6 +18,21 @@ const operationsAssets = new Set([
   '/_hb/operations/index.html', '/_hb/operations/operations.css',
   '/_hb/operations/operations.js', '/_hb/admin-cinema/hb-mark.png'
 ]);
+const operationsCsp = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self'",
+  "img-src 'self'", "connect-src 'self'", "base-uri 'none'",
+  "form-action 'self'", "frame-ancestors 'none'"
+].join('; ');
+
+function adminResponse(response, requestId, path) {
+  const result = privateHeaders(response, requestId);
+  if (path === '/_hb/operations/index.html') {
+    result.headers.set('content-security-policy', operationsCsp);
+    result.headers.set('x-frame-options', 'DENY');
+    result.headers.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  }
+  return result;
+}
 
 function permitsPrivateRoute(role, request, route, path) {
   if (role === 'Owner') return true;
@@ -149,9 +164,10 @@ export function createPlatform({legacy,verifyAdmin,cyberAI,accountAdmin,memberAu
     return result;
   }};
   return {async fetch(request,env,ctx){
-    const privateHost=PRIVATE.has(new URL(request.url).hostname);
+    const url=new URL(request.url);
+    const privateHost=PRIVATE.has(url.hostname);
     const id=privateHost?crypto.randomUUID():null;
-    try{const response=await handler.fetch(request,env,ctx);return privateHost?privateHeaders(response,id):response;}
-    catch(error){if(!privateHost)throw error;console.error('HB_ADMIN_REQUEST_FAILED',{requestId:id});return privateHeaders(reply(503,'Private service unavailable. Reference '+id),id);}
+    try{const response=await handler.fetch(request,env,ctx);return privateHost?adminResponse(response,id,url.pathname):response;}
+    catch(error){if(!privateHost)throw error;console.error('HB_ADMIN_REQUEST_FAILED',{requestId:id});return adminResponse(reply(503,'Private service unavailable. Reference '+id),id,url.pathname);}
   }};
 }
