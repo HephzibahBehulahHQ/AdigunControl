@@ -7,6 +7,73 @@ import {createPlatform,resolveRoute} from './router.mjs';
 const environment=name=>({SUPABASE_URL:'https://project.supabase.co',SUPABASE_SECRET_KEYS:'{"default":"sb_secret_test_only"}'}[name]);
 const approved=async()=>({ok:true});
 
+test('isolated preview can pause and restore only the designated test account', async () => {
+ const id = '00000000-0000-0000-0000-000000000050';
+ const other = '00000000-0000-0000-0000-000000000051';
+ const email = 'test@example.test';
+ const ref = 'abcdefghijklmnopqrst';
+ const records = new Map();
+ let bannedUntil = null;
+ const settings = {
+  SUPABASE_URL: 'https://' + ref + '.supabase.co',
+  SUPABASE_SECRET_KEYS: '{"default":"sb_secret_test_only"}',
+  ADIGUN_ISOLATED_PREVIEW_REF: ref,
+  ADIGUN_PREVIEW_TEST_ACCOUNT_ID: id
+ };
+ const service = createAccountService({
+  isolatedPreview: true, readEnv: name => settings[name], verify: approved,
+  fetcher: async (url, init) => {
+   if (url.includes('hb_admin_operations')) {
+    if (init.method === 'POST') {
+     const entry = JSON.parse(init.body);
+     records.set(entry.id, entry);
+     return Response.json([entry]);
+    }
+    if (init.method === 'PATCH') {
+     const requestId = new URL(url).searchParams.get('id').slice(3);
+     records.get(requestId).status = JSON.parse(init.body).status;
+     return new Response(null, {status: 204});
+    }
+    assert.equal(new URL(url).searchParams.get('target_user_id'), 'eq.' + id);
+    return Response.json([...records.values()]);
+   }
+   assert.ok(url.endsWith('/auth/v1/admin/users/' + id));
+   if (init.method === 'PUT') {
+    bannedUntil = JSON.parse(init.body).ban_duration === '24h' ? new Date(Date.now() + 86400000).toISOString() : null;
+   }
+   return Response.json({id, email, banned_until: bannedUntil});
+  }
+ });
+ const request = resource => new Request('https://function.example.test/?resource=' + resource);
+ const mutate = (target, action, confirmation) => service(new Request('https://function.example.test/', {
+  method: 'POST', body: JSON.stringify({user_id: target, action, confirmation, reason: 'Isolated account workflow check'})
+ }));
+ assert.equal((await (await service(request('users'))).json()).isolated_preview_writes, true);
+ assert.equal((await mutate(other, 'pause_login_24h', 'PAUSE LOGIN ' + email)).status, 403);
+ const pause = await (await mutate(id, 'pause_login_24h', 'PAUSE LOGIN ' + email)).json();
+ assert.ok(Date.parse(pause.account.banned_until) > Date.now());
+ const restore = await (await mutate(id, 'allow_login', 'ALLOW LOGIN ' + email)).json();
+ assert.equal(restore.account.banned_until, null);
+ const audit = await (await service(request('operations'))).json();
+ assert.deepEqual(audit.operations.map(entry => [entry.id, entry.status]), [[pause.request_id, 'succeeded'], [restore.request_id, 'succeeded']]);
+ settings.SUPABASE_URL = 'https://vnckoocsookbaqalybje.supabase.co';
+ assert.equal((await service(request('users'))).status, 503);
+});
+
+test('preview Worker uses a separate account provider only for an explicitly configured project', async () => {
+ const origin = 'https://admin-preview.hephzibahbehulah.com';
+ const request = () => new Request(origin + '/api/admin/accounts', {method: 'POST', headers: {origin}, body: '{}'});
+ const refuse = () => assert.fail('Preview write reached a provider without isolation');
+ assert.equal((await accountGateway(request(), {}, null, refuse)).status, 405);
+ assert.equal((await accountGateway(request(), {ADIGUN_PREVIEW_SUPABASE_REF:'vnckoocsookbaqalybje'}, null, refuse)).status, 503);
+ const response = await accountGateway(request(), {ADIGUN_PREVIEW_SUPABASE_REF:'abcdefghijklmnopqrst'}, null, target => {
+  assert.equal(target.host, 'abcdefghijklmnopqrst.supabase.co');
+  assert.equal(target.pathname, '/functions/v1/hb-admin-accounts-preview');
+  return Response.json({ok: true});
+ });
+ assert.equal(response.status, 200);
+});
+
 test('concurrent retries of one operation record the request once and change the provider once', async () => {
  const userId = '00000000-0000-0000-0000-000000000012';
  const requestId = '00000000-0000-0000-0000-000000000021';

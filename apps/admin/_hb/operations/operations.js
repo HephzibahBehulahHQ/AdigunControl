@@ -149,7 +149,7 @@ function renderReview(item) {
   review.append(node('p', sample ? 'Drafted by Adigun AI' : 'Reviewed by the signed-in owner', 'note'));
   if (sample && item.status !== 'Needs approval') return;
   const approve = button('Approve action', () => sample ? recordDecision(item, true) : openConfirmation(item), 'primary');
-  approve.disabled = !sample && (!data.signedIn || environment === 'Preview');
+  approve.disabled = !sample && (!data.signedIn || (environment === 'Preview' && !data.previewAccountWrites));
   review.append(approve, button('Reject', () => {
     if (sample) recordDecision(item, false);
     else {
@@ -158,7 +158,7 @@ function renderReview(item) {
       feedback('Review dismissed.');
     }
   }));
-  if (!sample && environment === 'Preview') review.append(node('p', 'Account changes are disabled on protected preview.'));
+  if (!sample && environment === 'Preview' && !data.previewAccountWrites) review.append(node('p', 'Account changes are disabled on protected preview.'));
 }
 
 function renderValidationApproval(review, run) {
@@ -230,7 +230,7 @@ element('confirmation').addEventListener('cancel', (event) => {
 });
 element('confirm-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (!pending || sample || environment !== 'Production' || !data.signedIn || submitting) return;
+  if (!pending || sample || (environment === 'Preview' && !data.previewAccountWrites) || !data.signedIn || submitting) return;
   const item = pending;
   const confirmation = element('confirm-value').value;
   const reason = element('confirm-reason').value.trim();
@@ -271,6 +271,7 @@ function accountItem(account) {
 async function loadAccounts(page = 1) {
   try {
     const result = await read('/api/admin/accounts?page=' + page);
+    data.previewAccountWrites = environment === 'Preview' && result.isolated_preview_writes === true;
     data.accounts = result.users || [];
     data.page = page;
     data.nextPage = Number(result.next_page) > page ? Number(result.next_page) : null;
@@ -278,6 +279,7 @@ async function loadAccounts(page = 1) {
     data.rows = [...paused.map(accountItem), ...data.rows.filter((row) => !row.action)];
     element('accounts-summary').textContent = paused.length + ' paused on this page';
   } catch {
+    data.previewAccountWrites = false;
     data.accounts = [];
     data.nextPage = null;
     data.rows = data.rows.filter((row) => !row.action);
