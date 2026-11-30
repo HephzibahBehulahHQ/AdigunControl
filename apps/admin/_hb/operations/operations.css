@@ -91,6 +91,12 @@ button.primary { background: var(--hb-accent); border: 1px solid #648dff; }
 #detail-view { margin-top: 2rem; }
 #detail-view li, #detail-view p { font-size: 1.25rem; margin: .85rem 0; }
 #detail-view a { color: var(--hb-cyan); text-decoration: underline; }
+.event-coverage { display: grid; gap: .65rem; padding: 0; list-style: none; }
+#detail-view .event-coverage li { margin: 0; padding: .75rem 1rem; border: 1px solid var(--line); background: var(--hb-surface); border-inline-start: 3px solid var(--hb-gold); }
+.event-coverage small { display: block; margin-top: .2rem; color: var(--muted); }
+#detail-view select { display: block; margin-top: .4rem; padding: .4rem .75rem; border: 1px solid var(--line); background: var(--hb-surface); }
+#detail-view .security-events li { margin: 0; }
+.security-events a { display: inline-block; margin-top: .35rem; font-size: 1rem; }
 dialog { width: min(94%, 34rem); background: #181d25; border: 1px solid #636b76; border-radius: .75rem; padding: 1.75rem; }
 dialog::backdrop { background: #080c10bb; }
 dialog p, dialog label { display: block; margin-top: 1rem; }

@@ -296,6 +296,9 @@ async function loadAudit() {
     data.activity = (result.operations || []).map((record) => ({
       title: (record.action === 'allow_login' ? 'Restore sign-ins' : 'Pause sign-ins') + ' · ' + record.status,
       context: [record.actor_email, new Date(record.created_at).toLocaleString(), environment, record.id && 'Request ' + record.id].filter(Boolean).join(' · '),
+      createdAt: record.created_at,
+      status: record.status,
+      requestId: record.id,
       target: record.target_user_id,
       reason: record.reason
     }));
@@ -304,7 +307,7 @@ async function loadAudit() {
     data.activity = [];
   }
   renderQueue();
-  if (location.hash === '#audit') renderView();
+  if (location.hash === '#audit' || location.hash === '#siem') renderView();
 }
 
 async function loadRelease() {
@@ -331,7 +334,7 @@ async function loadRelease() {
     element('releases-summary').textContent = 'Build identity unavailable';
   }
   renderQueue();
-  if (location.hash === '#releases') renderView();
+  if (location.hash === '#releases' || location.hash === '#siem') renderView();
 }
 
 async function loadIncidents() {
@@ -349,13 +352,75 @@ async function loadIncidents() {
     element('incidents-summary').textContent = 'Feed unavailable';
   }
   renderQueue();
-  if (location.hash === '#incidents') renderView();
+  if (location.hash === '#incidents' || location.hash === '#siem') renderView();
 }
 
-const titles = {overview: 'Operations overview', users: 'Users', releases: 'Releases', incidents: 'Incidents', audit: 'Audit Log'};
+const securitySources = ['Cloudflare Access', 'Supabase account audit', 'GitHub Actions'];
+let eventSource = 'All sources';
+
+function renderSecurityEvents(detail) {
+  const coverage = node('ul', undefined, 'event-coverage');
+  const edge = data.incidents;
+  const release = data.release;
+  const state = [
+    edge?.status === 'observed' ? (edge.truncated ? 'Latest 100 account events scanned' : 'Last 24 hours queried') : 'Feed unavailable',
+    data.auditAvailable ? 'Latest 50 account operations queried' : 'Feed unavailable',
+    release?.commit && release.verification !== 'unavailable' ? 'Deployed commit validation queried' : 'Feed unavailable'
+  ];
+  securitySources.forEach((source, index) => {
+    const row = node('li');
+    row.append(node('strong', source), node('small', state[index]));
+    coverage.append(row);
+  });
+  const label = node('label', 'Filter by source');
+  const filter = node('select');
+  for (const name of ['All sources', ...securitySources]) {
+    const option = node('option', name);
+    filter.append(option);
+  }
+  filter.value = eventSource;
+  label.append(filter);
+  detail.append(coverage, label);
+  const cloudflare = (edge?.events || []).map(event => ({
+    source: securitySources[0], title: 'Access denied', timestamp: event.createdAt, reference: event.rayId, url: edge.source
+  }));
+  const account = data.activity.map(event => ({
+    source: securitySources[1], title: event.title, timestamp: event.createdAt, reference: event.requestId, url: '#audit'
+  }));
+  const workflowRuns = new Map([...(release?.runs || []), ...(release?.approvalCandidates || [])].map(run => [run.id, run]));
+  const github = [...workflowRuns.values()].map(run => ({
+    source: securitySources[2], title: 'Admin validation · ' + (run.conclusion || run.status),
+    timestamp: run.createdAt, reference: '#' + run.id, url: run.url
+  }));
+  const events = [...cloudflare, ...account, ...github].filter(event => Number.isFinite(Date.parse(event.timestamp)))
+    .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  const timeline = node('ul', undefined, 'activity security-events');
+  function showEvents() {
+    const records = events.filter(event => eventSource === 'All sources' || event.source === eventSource);
+    timeline.replaceChildren();
+    for (const event of records) {
+      const row = node('li');
+      const text = node('span');
+      text.append(node('strong', event.title), node('small', new Date(event.timestamp).toLocaleString() + ' · ' + event.source));
+      if (event.url) {
+        const link = node('a', event.reference || 'Open source');
+        link.href = event.url;
+        text.append(link);
+      }
+      row.append(icon('shield'), text);
+      timeline.append(row);
+    }
+    if (!records.length) timeline.append(node('li', 'No events returned for the selected source.'));
+  }
+  filter.addEventListener('change', () => { eventSource = filter.value; showEvents(); });
+  showEvents();
+  detail.append(timeline);
+}
+
+const titles = {overview: 'Operations overview', users: 'Users', releases: 'Releases', incidents: 'Incidents', siem: 'Security Events', audit: 'Audit Log'};
 function renderView() {
   const key = location.hash.slice(1);
-  const viewerRestricted = data.role === 'Viewer' && ['users', 'audit', 'incidents'].includes(key);
+  const viewerRestricted = data.role === 'Viewer' && ['users', 'audit', 'incidents', 'siem'].includes(key);
   const view = !viewerRestricted && Object.hasOwn(titles, key) ? key : 'overview';
   element('page-title').textContent = titles[view];
   element('overview').hidden = view !== 'overview';
@@ -439,6 +504,7 @@ function renderView() {
     list.append(...activityList(data.activity, true));
     detail.append(sample || data.auditAvailable ? list : node('p', 'The account audit feed is unavailable.'));
   }
+  if (view === 'siem') renderSecurityEvents(detail);
 }
 
 environmentSelect.addEventListener('change', () => {
@@ -468,7 +534,7 @@ if (sample) {
       for (const link of document.querySelectorAll('.ai-link, .command-room-link')) link.hidden = true;
     }
     if (data.role === 'Viewer') {
-      for (const link of document.querySelectorAll('a[href="#users"], a[href="#audit"], a[href="#incidents"]')) link.hidden = true;
+      for (const link of document.querySelectorAll('a[href="#users"], a[href="#audit"], a[href="#incidents"], a[href="#siem"]')) link.hidden = true;
       element('activity').previousElementSibling.hidden = true;
       element('activity').hidden = true;
     }
