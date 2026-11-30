@@ -25,7 +25,12 @@ document.addEventListener("DOMContentLoaded",()=>{
       add(d.answer,"assistant");
       if(d.plan&&((d.plan.approvalRequired===true)||(Array.isArray(d.plan.actions)&&d.plan.actions.some(a=>String(a?.id||"")!=="verification")))){
         const lines=["AGENT PLAN // "+String(d.plan.mode||"unknown").toUpperCase(),"approval: "+(d.plan.approvalRequired?"REQUIRED":"not required"),...(d.plan.actions||[]).map(a=>"- "+String(a.title||a.id)+": "+String(a.status||"unknown")+" — "+String(a.description||""))];
-        add(lines.join("\n"),"system");
+        const planMessage=add(lines.join("\n"),"system");
+        for(const action of d.plan.actions||[]){
+          if(action.id!=="rerun_failed_validation"||!/^\/\?review=\d+:\d+#releases$/.test(action.reviewPath||""))continue;
+          const link=document.createElement("a");link.href=action.reviewPath;link.textContent="Review in Operations Overview";
+          planMessage.append(document.createElement("br"),link);
+        }
       }
       if(memory){
         let assistantMemory=String(d.answer);

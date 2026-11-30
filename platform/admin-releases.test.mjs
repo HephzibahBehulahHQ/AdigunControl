@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {adminReleases} from './admin-releases.mjs';
+import {adminReleases, draftValidationRerun} from './admin-releases.mjs';
 import {createPlatform} from './router.mjs';
 
 const commit = 'a'.repeat(40);
@@ -40,4 +40,19 @@ test('release endpoint remains behind Cloudflare Access', async () => {
   const platform = createPlatform({verifyAdmin: async () => ({ok: false})});
   assert.equal((await platform.fetch(request, {})).status, 401);
   assert.equal((await platform.fetch(new Request('https://hephzibahbehulah.com/api/admin/releases'), {})).status, 404);
+});
+
+test('AI draft links an eligible failed attempt to review using read-only evidence', async () => {
+  const result = await draftValidationRerun(request, env, verified.identity, 'Draft a rerun for preview validation run #42', async (url, options) => {
+    assert.equal(options.method, undefined);
+    if (url.searchParams.has('head_sha')) return Response.json({workflow_runs: []});
+    return Response.json({workflow_runs: [{
+      id: 42, run_attempt: 2, head_sha: commit, path: '.github/workflows/admin-validation.yml',
+      head_repository: {full_name: 'HephzibahBehulahHQ/AdigunControl'},
+      event: 'push', head_branch: 'codex/adiguncontrol-release-evidence', status: 'completed', conclusion: 'failure'
+    }]});
+  });
+  assert.equal(result.plan.approvalRequired, true);
+  assert.equal(result.plan.actions[0].reviewPath, '/?review=42:2#releases');
+  assert.equal(result.plan.actions[0].commit, commit);
 });

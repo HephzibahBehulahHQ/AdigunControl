@@ -63,3 +63,31 @@ export async function adminReleases(request, env, verified, fetcher = fetch) {
   await candidates;
   return reply(result);
 }
+
+export async function draftValidationRerun(request, env, identity, task, fetcher = fetch) {
+  const match = /^draft (?:a )?rerun (?:for )?(?:preview )?validation run #?(\d+)\.?$/i.exec(task);
+  if (!match) return null;
+  const runId = Number(match[1]);
+  const url = new URL(request.url);
+  if (url.hostname !== 'admin-preview.hephzibahbehulah.com' || !Number.isSafeInteger(runId) || runId < 1) {
+    return {answer: 'Drafts are available for eligible preview validation runs.'};
+  }
+  url.pathname = '/api/admin/releases';
+  const response = await adminReleases(new Request(url), env, {identity: {...identity, role: 'Owner'}}, fetcher);
+  const result = await response.json();
+  const run = result.approvalCandidates?.find(candidate => candidate.id === runId);
+  if (!run) return {answer: 'I could not verify that run as an eligible failed preview validation.'};
+  return {
+    answer: 'I prepared a draft for the owner to review in Operations Overview.',
+    plan: {
+      mode: 'plan-then-approve',
+      approvalRequired: true,
+      actions: [{
+        id: 'rerun_failed_validation', status: 'approval-required', title: 'Rerun failed Admin validation jobs',
+        environment: 'Preview', runId: run.id, attempt: run.attempt, commit: run.commit,
+        description: 'Rerun failed jobs for GitHub run #' + run.id + ', attempt ' + run.attempt + ', commit ' + run.commit + '.',
+        reviewPath: '/?review=' + run.id + ':' + run.attempt + '#releases'
+      }]
+    }
+  };
+}

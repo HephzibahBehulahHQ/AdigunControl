@@ -206,6 +206,15 @@ function renderValidationApproval(review, run) {
     button('Reject', () => decide('reject')), button('Check outcome', () => decide('status')));
 }
 
+function reviewValidation(run) {
+  selectItem({
+    id: 'rerun-' + run.id, title: 'Rerun failed Admin validation jobs', environment,
+    status: 'Run #' + run.id + ' · attempt ' + run.attempt,
+    description: 'Rerun failed validation jobs for ' + run.commit + '.',
+    approval: run
+  });
+}
+
 function openConfirmation(item) {
   pending = {...item, requestId: crypto.randomUUID()};
   const confirmation = (item.action === 'allow_login' ? 'ALLOW LOGIN ' : 'PAUSE LOGIN ') + item.email;
@@ -310,6 +319,12 @@ async function loadRelease() {
     }[verification];
     element('releases-summary').textContent = 'Build ' + commit.slice(0, 8);
     data.rows.push({id: 'commit', title: 'Deployed Admin build', environment, status, tone, description: commit});
+    const review = new URLSearchParams(location.search).get('review');
+    if (review && data.role === 'Owner') {
+      const candidate = data.release.approvalCandidates?.find(run => review === run.id + ':' + run.attempt);
+      if (candidate) reviewValidation(candidate);
+      else feedback('This preview validation attempt is unavailable or no longer eligible.');
+    }
   } catch {
     element('releases-summary').textContent = 'Build identity unavailable';
   }
@@ -388,12 +403,7 @@ function renderView() {
           const entry = node('li');
           const link = node('a', 'GitHub run #' + run.id + ' · ' + run.commit.slice(0, 8));
           link.href = run.url;
-          entry.append(link, document.createTextNode(' '), button('Review failed jobs', () => selectItem({
-            id: 'rerun-' + run.id, title: 'Rerun failed Admin validation jobs', environment,
-            status: 'Run #' + run.id + ' · attempt ' + run.attempt,
-            description: 'Rerun failed validation jobs for ' + run.commit + '.',
-            approval: run
-          })));
+          entry.append(link, document.createTextNode(' '), button('Review failed jobs', () => reviewValidation(run)));
           failures.append(entry);
         }
         detail.append(failures);
@@ -452,7 +462,9 @@ if (sample) {
     const {session} = await read('/api/admin/security/session');
     if (!session?.email || !['Owner', 'Operator', 'Viewer'].includes(session.role)) throw new Error('Unverified session');
     data.role = session.role;
-    if (data.role !== 'Owner') document.querySelector('.ai-link').hidden = true;
+    if (data.role !== 'Owner') {
+      for (const link of document.querySelectorAll('.ai-link, .command-room-link')) link.hidden = true;
+    }
     if (data.role === 'Viewer') {
       for (const link of document.querySelectorAll('a[href="#users"], a[href="#audit"], a[href="#incidents"]')) link.hidden = true;
       element('activity').previousElementSibling.hidden = true;
