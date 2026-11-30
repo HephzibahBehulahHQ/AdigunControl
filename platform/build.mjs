@@ -26,7 +26,7 @@ const commitHash = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', '
 fs.writeFileSync(path.join(destination, '_hb/status-build.json'), JSON.stringify({commitHash, buildTimestamp: new Date().toISOString()}));
 
 
-for (const entry of ['admin.html', 'admin-tools.html', 'cyber-os/index.html']) {
+for (const entry of ['admin.html', 'admin-tools.html', 'cyber-os/index.html', '_hb/operations/index.html']) {
   const html = fs.readFileSync(path.join(destination, entry), 'utf8');
   const base = new URL(entry, 'https://admin.invalid/');
   for (const [, reference] of html.matchAll(/<(?:script|link|img|video|source)[^>]*?(?:src|href)="([^"]+)"/gi)) {

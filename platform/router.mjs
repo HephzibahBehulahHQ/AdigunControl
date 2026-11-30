@@ -3,6 +3,7 @@ import {publicAuth} from './public-auth.mjs';
 import {publicServiceWorker} from './public-sw.mjs';
 import {assetCacheHeaders} from './cache-policy.mjs';
 import {adminSecurity,privateHeaders} from './admin-security.mjs';
+import {adminReleases} from './admin-releases.mjs';
 const ROOT='hephzibahbehulah.com';
 const ADMIN='admin.'+ROOT;
 const PUBLIC=new Map([['engineering.'+ROOT,'engineering'],['cyber.'+ROOT,'cyber']]);
@@ -19,7 +20,7 @@ export function resolveRoute(url){
   let decoded;try{decoded=decodeURIComponent(path);}catch{return {kind:'reject',status:400};}
   if(decoded.includes('\\')||decoded.split('/').some(x=>x==='..'||x==='.')||decoded.includes('\0')||decoded.startsWith('/_apps/'))return {kind:'reject',status:404};
   const privateHost=PRIVATE.has(host);
-  if(!privateHost&&(decoded==='/_hb/admin-cinema'||decoded.startsWith('/_hb/admin-cinema/')))return {kind:'reject',status:404};
+  if(!privateHost&&/^\/_hb\/(?:admin-cinema|operations)(?:\/|$)/.test(decoded))return {kind:'reject',status:404};
   if(!privateHost&&(decoded.startsWith('/api/admin/')||['/admin','/admin/','/admin.html','/admin-tools.html','/api/automation/demo'].includes(decoded)))return {kind:'reject',status:404};
   if(!privateHost&&path.startsWith('/api/member/'))return {kind:'member',privateHost:false};
   if(!privateHost&&['/account','/account/','/account.html'].includes(path))return {kind:'account',privateHost:false};
@@ -29,6 +30,7 @@ export function resolveRoute(url){
   if(path==='/api/cyber/chat')return {kind:'cyber-ai',privateHost};
   if(privateHost&&['/and','/and/'].includes(path))return {kind:'app',privateHost:true,app:'admin',prefix:'',base:'/',path:'/admin.html'};
   if(privateHost&&path==='/api/admin/repositories')return {kind:'admin-repositories',privateHost:true};
+  if(privateHost&&path==='/api/admin/releases')return {kind:'admin-releases',privateHost:true};
   if(privateHost&&['/api/admin/security','/api/admin/security/session'].includes(path))return {kind:'admin-security',privateHost:true};
   if(privateHost&&['/api/admin/accounts','/api/admin/accounts/events','/api/admin/accounts/operations'].includes(path))return {kind:'admin-accounts',privateHost:true};
   if(!privateHost&&path.startsWith('/api/')&&!MAIN.has(host))return {kind:'reject',status:404};
@@ -73,6 +75,7 @@ export function createPlatform({legacy,verifyAdmin,cyberAI,accountAdmin,memberAu
       const verified=await verifyAdmin(request,env);
       if(verified.ok&&!['GET','HEAD','OPTIONS'].includes(request.method)&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return reply(403,'Same-origin administrator request required');
       if(verified.ok&&route.kind==='admin-repositories')return adminRepositories(request,env,verified);
+      if(verified.ok&&route.kind==='admin-releases')return adminReleases(request,env,verified);
       if(verified.ok&&route.kind==='admin-security')return adminSecurity(request,env,verified);
       if(!verified.ok){console.warn('HB_PRIVATE_ACCESS_DENIED',verified.code||'configuration_or_identity_rejected');return reply(verified.status||401,'Private workspace. Sign in through Cloudflare Access.');}
     }

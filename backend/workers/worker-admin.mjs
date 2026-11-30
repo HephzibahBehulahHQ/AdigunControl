@@ -12,6 +12,10 @@ export default {
         headers: {'cache-control': 'no-store', 'x-robots-tag': 'noindex'},
       });
     }
+    if (['/', '/index.html', '/adigun-control', '/adigun-contol'].includes(url.pathname)) {
+      url.pathname = '/_hb/operations/index.html';
+      request = new Request(url, request);
+    }
     return platform.fetch(request, env, ctx);
   },
 };

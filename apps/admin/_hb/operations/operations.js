@@ -1,0 +1,367 @@
+const element = (id) => document.getElementById(id);
+const host = location.hostname;
+const adminHosts = {Preview: 'admin-preview.hephzibahbehulah.com', Production: 'admin.hephzibahbehulah.com'};
+const sample = !Object.values(adminHosts).includes(host);
+const environment = host === adminHosts.Production ? 'Production' : 'Preview';
+const environmentSelect = element('environment');
+environmentSelect.value = environment;
+
+const sampleRows = [
+  {id: 'restore', title: 'Restore test account', environment: 'Preview', status: 'Needs approval', tone: 'warning', email: 'test-account@example.com', action: 'allow_login'},
+  {id: 'build', title: 'AdigunControl build', environment: 'Preview', status: 'Failed', tone: 'failed', description: 'The sample validation run failed.'},
+  {id: 'commit', title: 'Verify deployed commit', environment: 'Production', status: 'Verified', tone: 'good', description: 'The sample deployment matches its release record.'}
+];
+const sampleActivity = [
+  {title: 'Test account paused', context: 'Operator · Preview'},
+  {title: 'Preview release check failed', context: 'Adigun AI · Preview'}
+];
+const data = {rows: sample ? [...sampleRows] : [], activity: sample ? [...sampleActivity] : [], accounts: [], report: null, release: null, signedIn: false, page: 1, nextPage: null};
+let selected = sample ? 'restore' : null;
+let pending = null;
+let submitting = false;
+
+function node(tag, value, className) {
+  const item = document.createElement(tag);
+  if (value !== undefined) item.textContent = value;
+  if (className) item.className = className;
+  return item;
+}
+
+function icon(id) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  const use = document.createElementNS(namespace, 'use');
+  use.setAttribute('href', '#' + id);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+
+function button(title, onClick, className) {
+  const control = node('button', title, className);
+  control.type = 'button';
+  control.addEventListener('click', onClick);
+  return control;
+}
+
+async function read(path, options = {}) {
+  const response = await fetch(path, {
+    cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+    signal: AbortSignal.timeout(45000), ...options
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || 'Service unavailable');
+  return payload;
+}
+
+function showAccess(state, role = '—') {
+  element('role').textContent = role;
+  element('access').classList.toggle('verified', state === 'Access verified');
+  element('access').lastElementChild.textContent = state;
+}
+
+function feedback(message = '') {
+  const status = element('feedback');
+  status.textContent = message;
+  status.hidden = !message;
+}
+
+function activityList(records) {
+  if (!records.length) return [node('li', sample ? 'No sample activity.' : 'No account operations returned.')];
+  return records.map(({title, context}) => {
+    const entry = node('li');
+    const text = node('span');
+    text.append(node('strong', title), node('small', context));
+    entry.append(icon('log'), text);
+    return entry;
+  });
+}
+
+function selectItem(item) {
+  selected = item.id;
+  feedback();
+  for (const control of element('queue').querySelectorAll('button')) {
+    control.setAttribute('aria-pressed', String(control.dataset.item === selected));
+  }
+  renderReview(item);
+}
+
+function renderQueue() {
+  const rows = data.rows.map((item) => {
+    const row = node('tr');
+    const label = node('td');
+    const control = button(item.title, () => selectItem(item));
+    control.dataset.item = item.id;
+    control.setAttribute('aria-pressed', String(item.id === selected));
+    label.append(control);
+    const status = node('td');
+    status.append(node('span', item.status, 'status ' + (item.tone || '')));
+    row.append(label, node('td', item.environment), status);
+    return row;
+  });
+  if (!rows.length) {
+    const row = node('tr');
+    const message = node('td', data.signedIn ? 'No items available for review.' : 'Waiting for verified records.');
+    message.colSpan = 3;
+    row.append(message);
+    rows.push(row);
+  }
+  element('queue').replaceChildren(...rows);
+  element('activity').replaceChildren(...activityList(data.activity.slice(0, 5)));
+}
+
+function recordDecision(item, approved) {
+  item.status = approved ? 'Approved' : 'Rejected';
+  item.tone = approved ? 'good' : 'failed';
+  data.activity.unshift({title: approved ? 'Test account restored' : 'Test account restore rejected', context: 'Operator · Preview'});
+  element('accounts-summary').textContent = '0 awaiting review';
+  renderQueue();
+  renderReview(item);
+  feedback('Sample decision recorded for this session.');
+}
+
+function renderReview(item) {
+  const review = element('review-content');
+  review.replaceChildren();
+  if (!item) {
+    review.append(node('p', 'Select an item to view its details.'));
+    return;
+  }
+  review.append(node('h3', item.title));
+  const details = node('dl');
+  const fields = [['Environment', item.environment]];
+  if (item.email) fields.push(['Target', item.email], ['Effect', item.action === 'allow_login' ? 'Allow new sign-ins' : 'Pause new sign-ins for 24 hours'], ['Requested by', sample ? 'Operator' : element('role').textContent]);
+  else fields.push(['Status', item.status]);
+  for (const [label, value] of fields) {
+    const field = node('div');
+    field.append(node('dt', label), node('dd', value));
+    details.append(field);
+  }
+  review.append(details);
+  if (item.description) review.append(node('p', item.description));
+  if (!item.action) return;
+  review.append(node('p', sample ? 'Drafted by Adigun AI' : 'Reviewed by the signed-in owner', 'note'));
+  if (sample && item.status !== 'Needs approval') return;
+  const approve = button('Approve action', () => sample ? recordDecision(item, true) : openConfirmation(item), 'primary');
+  approve.disabled = !sample && (!data.signedIn || environment === 'Preview');
+  review.append(approve, button('Reject', () => {
+    if (sample) recordDecision(item, false);
+    else {
+      selected = null;
+      renderReview(null);
+      feedback('Review dismissed.');
+    }
+  }));
+  if (!sample && environment === 'Preview') review.append(node('p', 'Account changes are disabled on protected preview.'));
+}
+
+function openConfirmation(item) {
+  pending = item;
+  const confirmation = (item.action === 'allow_login' ? 'ALLOW LOGIN ' : 'PAUSE LOGIN ') + item.email;
+  element('confirm-form').reset();
+  element('confirm-error').textContent = '';
+  element('confirm-instructions').textContent = 'Type ' + confirmation + '. Existing access tokens may remain valid until expiry.';
+  element('confirmation').showModal();
+}
+
+element('cancel').addEventListener('click', () => element('confirmation').close());
+element('confirmation').addEventListener('cancel', (event) => {
+  if (submitting) event.preventDefault();
+});
+element('confirm-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (!pending || sample || environment !== 'Production' || !data.signedIn || submitting) return;
+  const item = pending;
+  const confirmation = element('confirm-value').value;
+  const reason = element('confirm-reason').value.trim();
+  const expected = (item.action === 'allow_login' ? 'ALLOW LOGIN ' : 'PAUSE LOGIN ') + item.email;
+  if (confirmation !== expected || reason.length < 10) {
+    element('confirm-error').textContent = 'Enter the exact confirmation and a reason of at least 10 characters.';
+    return;
+  }
+  submitting = true;
+  const controls = [...event.currentTarget.querySelectorAll('button')];
+  controls.forEach((control) => { control.disabled = true; });
+  try {
+    const result = await read('/api/admin/accounts', {
+      method: 'POST', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({user_id: item.id, action: item.action, confirmation, reason})
+    });
+    element('confirmation').close();
+    selected = null;
+    renderReview(null);
+    feedback([result.message, result.audit_warning].filter(Boolean).join(' '));
+    await Promise.allSettled([loadAccounts(data.page), loadAudit()]);
+  } catch {
+    element('confirm-error').textContent = 'The outcome could not be confirmed. Review the account and audit log before retrying.';
+  } finally {
+    submitting = false;
+    controls.forEach((control) => { control.disabled = false; });
+  }
+});
+
+const accountState = (account) => Date.parse(account.banned_until) > Date.now();
+function accountItem(account) {
+  const paused = accountState(account);
+  return {id: account.id, title: paused ? 'Restore account sign-ins' : 'Pause account sign-ins',
+    environment, status: 'Needs confirmation', tone: 'warning', email: account.email,
+    action: paused ? 'allow_login' : 'pause_login_24h'};
+}
+
+async function loadAccounts(page = 1) {
+  try {
+    const result = await read('/api/admin/accounts?page=' + page);
+    data.accounts = result.users || [];
+    data.page = page;
+    data.nextPage = Number(result.next_page) > page ? Number(result.next_page) : null;
+    const paused = data.accounts.filter((account) => !account.owner && account.email && accountState(account));
+    data.rows = [...paused.map(accountItem), ...data.rows.filter((row) => !row.action)];
+    element('accounts-summary').textContent = paused.length + ' paused on this page';
+  } catch {
+    data.accounts = [];
+    data.nextPage = null;
+    data.rows = data.rows.filter((row) => !row.action);
+    element('accounts-summary').textContent = 'Account feed unavailable';
+  }
+  renderQueue();
+  if (location.hash === '#users') renderView();
+}
+
+async function loadAudit() {
+  try {
+    const result = await read('/api/admin/accounts/operations');
+    data.auditAvailable = true;
+    data.activity = (result.operations || []).map((record) => ({
+      title: (record.action === 'allow_login' ? 'Restore sign-ins' : 'Pause sign-ins') + ' · ' + record.status,
+      context: [record.actor_email, new Date(record.created_at).toLocaleString(), environment].filter(Boolean).join(' · ')
+    }));
+  } catch {
+    data.auditAvailable = false;
+    data.activity = [];
+  }
+  renderQueue();
+  if (location.hash === '#audit') renderView();
+}
+
+async function loadRelease() {
+  try {
+    data.release = await read('/api/admin/releases');
+    const {commit, verification} = data.release;
+    if (!commit) throw new Error('Build identity missing');
+    const [status, tone] = {
+      passed: ['Validation passed', 'good'],
+      unsuccessful: ['Validation unsuccessful', 'failed'],
+      pending: ['Validation pending', 'warning'],
+      'no-matching-run': ['No matching run', 'warning'],
+      unavailable: ['Validation unavailable', 'warning']
+    }[verification];
+    element('releases-summary').textContent = 'Build ' + commit.slice(0, 8);
+    data.rows.push({id: 'commit', title: 'Deployed Admin build', environment, status, tone, description: commit});
+  } catch {
+    element('releases-summary').textContent = 'Build identity unavailable';
+  }
+  renderQueue();
+  if (location.hash === '#releases') renderView();
+}
+
+const titles = {overview: 'Operations overview', users: 'Users', releases: 'Releases', incidents: 'Incidents', audit: 'Audit Log'};
+function renderView() {
+  const key = location.hash.slice(1);
+  const view = Object.hasOwn(titles, key) ? key : 'overview';
+  element('page-title').textContent = titles[view];
+  element('overview').hidden = view !== 'overview';
+  const detail = element('detail-view');
+  detail.hidden = view === 'overview';
+  detail.replaceChildren();
+  for (const link of document.querySelectorAll('.sidebar nav a[href^="#"]')) {
+    if (link.hash === '#' + view) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  if (view === 'users') {
+    const list = node('ul');
+    if (sample) list.append(node('li', 'test-account@example.com · Sample account'));
+    for (const account of data.accounts) {
+      const row = node('li', (account.email || account.id) + ' · ' + (account.owner ? 'Protected owner' : accountState(account) ? 'Paused' : 'Sign-ins allowed'));
+      if (!account.owner && account.email) {
+        row.append(document.createTextNode(' '), button('Review account', () => selectItem(accountItem(account))));
+      }
+      list.append(row);
+    }
+    detail.append(list);
+    if (!sample) {
+      if (!data.accounts.length) detail.append(node('p', 'No users available from the current account page.'));
+      if (data.page > 1) detail.append(button('Previous page', () => loadAccounts(data.page - 1)));
+      if (data.nextPage) detail.append(button('Next page', () => loadAccounts(data.nextPage)));
+    }
+  }
+  if (view === 'releases') {
+    detail.append(node('p', sample ? 'AdigunControl build · Sample preview failure' : data.release?.commit || 'Deployed build identity unavailable.'));
+    if (!sample && data.release?.commit) {
+      detail.append(node('p', 'Checked ' + new Date(data.release.checkedAt).toLocaleString()));
+      if (!data.release.runs.length) detail.append(node('p', data.release.verification === 'unavailable' ? 'GitHub validation is unavailable.' : 'No GitHub validation run matched this commit.'));
+      const runs = node('ul');
+      for (const run of data.release.runs) {
+        const entry = node('li');
+        const link = node('a', 'GitHub validation #' + run.id);
+        link.href = run.url;
+        entry.append(link, document.createTextNode(' · ' + (run.conclusion || run.status)));
+        runs.append(entry);
+      }
+      detail.append(runs);
+    }
+    const link = node('a', 'Open AdigunControl GitHub Actions');
+    link.href = 'https://github.com/HephzibahBehulahHQ/AdigunControl/actions';
+    detail.append(link);
+  }
+  if (view === 'incidents') {
+    detail.append(node('p', sample ? 'No open sample incidents.' : 'Cloudflare Access denial and incident feeds are unavailable in this console.'));
+  }
+  if (view === 'audit') {
+    const list = node('ul', undefined, 'activity');
+    list.append(...activityList(data.activity));
+    detail.append(sample || data.auditAvailable ? list : node('p', 'The account audit feed is unavailable.'));
+  }
+}
+
+environmentSelect.addEventListener('change', () => {
+  if (sample) {
+    feedback('Sample environment selected: ' + environmentSelect.value + '.');
+    return;
+  }
+  location.assign('https://' + adminHosts[environmentSelect.value] + '/' + location.hash);
+});
+window.addEventListener('hashchange', renderView);
+renderQueue();
+renderView();
+if (sample) {
+  element('subtitle').textContent = 'Sample data';
+  element('accounts-summary').textContent = '1 awaiting review';
+  element('releases-summary').textContent = '1 preview failure';
+  element('incidents-summary').textContent = 'No open incidents';
+  showAccess('Access verified', 'Owner');
+  renderReview(data.rows[0]);
+} else {
+  element('incidents-summary').textContent = 'Feed unavailable';
+  try {
+    const {session} = await read('/api/admin/security/session');
+    if (!session?.email || session.role !== 'Owner') throw new Error('Unverified session');
+    data.signedIn = true;
+    showAccess('Access verified', session.role);
+    element('subtitle').textContent = 'Live records';
+    if (session.expiresAt) {
+      setTimeout(() => {
+        data.signedIn = false;
+        showAccess('Session expired');
+        element('subtitle').textContent = 'Session expired. Reopen the console to sign in.';
+        renderReview(null);
+        if (element('confirmation').open && !submitting) element('confirmation').close();
+      }, Math.max(0, Math.min(2147483647, Date.parse(session.expiresAt) - Date.now())));
+    }
+    await Promise.allSettled([loadAccounts(), loadAudit(), loadRelease()]);
+  } catch {
+    showAccess('Access unverified');
+    element('subtitle').textContent = 'Unable to verify the current session.';
+    element('accounts-summary').textContent = 'Unavailable';
+    element('releases-summary').textContent = 'Unavailable';
+  }
+}
