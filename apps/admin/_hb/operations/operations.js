@@ -289,7 +289,8 @@ async function loadIncidents() {
 const titles = {overview: 'Operations overview', users: 'Users', releases: 'Releases', incidents: 'Incidents', audit: 'Audit Log'};
 function renderView() {
   const key = location.hash.slice(1);
-  const view = Object.hasOwn(titles, key) ? key : 'overview';
+  const viewerRestricted = data.role === 'Viewer' && ['users', 'audit', 'incidents'].includes(key);
+  const view = !viewerRestricted && Object.hasOwn(titles, key) ? key : 'overview';
   element('page-title').textContent = titles[view];
   element('overview').hidden = view !== 'overview';
   const detail = element('detail-view');
@@ -382,7 +383,15 @@ if (sample) {
   element('incidents-summary').textContent = 'Feed unavailable';
   try {
     const {session} = await read('/api/admin/security/session');
-    if (!session?.email || session.role !== 'Owner') throw new Error('Unverified session');
+    if (!session?.email || !['Owner', 'Operator', 'Viewer'].includes(session.role)) throw new Error('Unverified session');
+    data.role = session.role;
+    if (data.role !== 'Owner') document.querySelector('.ai-link').hidden = true;
+    if (data.role === 'Viewer') {
+      for (const link of document.querySelectorAll('a[href="#users"], a[href="#audit"], a[href="#incidents"]')) link.hidden = true;
+      element('activity').previousElementSibling.hidden = true;
+      element('activity').hidden = true;
+    }
+    renderView();
     data.signedIn = true;
     showAccess('Access verified', session.role);
     element('subtitle').textContent = 'Live records';
@@ -395,7 +404,7 @@ if (sample) {
         if (element('confirmation').open && !submitting) element('confirmation').close();
       }, Math.max(0, Math.min(2147483647, Date.parse(session.expiresAt) - Date.now())));
     }
-    await Promise.allSettled([loadAccounts(), loadAudit(), loadRelease(), loadIncidents()]);
+    await Promise.allSettled(data.role === 'Viewer' ? [loadRelease()] : [loadAccounts(), loadAudit(), loadRelease(), loadIncidents()]);
   } catch {
     showAccess('Access unverified');
     element('subtitle').textContent = 'Unable to verify the current session.';

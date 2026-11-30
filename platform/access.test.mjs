@@ -8,6 +8,16 @@ const b64=x=>Buffer.from(x).toString('base64url');
 async function request(overrides={},signature=true){const head=b64(JSON.stringify({alg:'RS256',kid:'test-key'})),body=b64(JSON.stringify({iss:env.ADIGUN_ACCESS_TEAM_DOMAIN,aud:['control'],email:env.ADIGUN_ADMIN_EMAIL,exp:Date.now()/1000+600,...overrides})),text=head+'.'+body;const signed=signature?b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(text))):'invalid';return new Request('https://admin.hephzibahbehulah.com/',{headers:{'cf-access-jwt-assertion':text+'.'+signed}});}
 const options={fetcher:async()=>Response.json({keys:[jwk]})};
 test('valid signed administrator identity is accepted',async()=>assert.equal((await verify(await request(),env,options)).ok,true));
+test('role grants come from server configuration and cannot create another Owner', async () => {
+ const roles = JSON.stringify({'operator@example.test':'Operator','viewer@example.test':'Viewer','spoof@example.test':'Owner'});
+ for (const [email, role] of [['operator@example.test','Operator'],['viewer@example.test','Viewer']]) {
+  const token = await request({email, role:'Owner'});
+  assert.equal((await verify(token,env,options)).ok,false);
+  assert.equal((await verify(token,{...env,ADIGUN_ADMIN_ROLES:roles},options)).identity.role,role);
+ }
+ const spoof = await request({email:'spoof@example.test',role:'Owner'});
+ assert.equal((await verify(spoof,{...env,ADIGUN_ADMIN_ROLES:roles},options)).ok,false);
+});
 for(const [name,claims]of [['expired',{exp:1}],['future',{nbf:Date.now()/1000+600}],['wrong audience',{aud:['other']}],['wrong issuer',{iss:'https://other.cloudflareaccess.com'}],['wrong identity',{email:'member@example.test'}],['missing expiry',{exp:undefined}],['invalid expiry',{exp:'never'}]])test(name+' is rejected',async()=>assert.equal((await verify(await request(claims),env,options)).ok,false));
 test('forged signature is rejected',async()=>assert.equal((await verify(await request({},false),env,options)).ok,false));
 test('unconfigured access is rejected',async()=>assert.equal((await verify(await request(),{},options)).status,503));

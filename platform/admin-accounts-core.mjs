@@ -7,10 +7,13 @@ const account=u=>({id:u.id,email:u.email||'',created_at:u.created_at,last_sign_i
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const operations='/rest/v1/hb_admin_operations';
 const messageFor=action=>action==='pause_login_24h'?'New sign-ins are paused for 24 hours. Existing access tokens can remain valid until expiry.':'New sign-ins are allowed.';
-export function createAccountService({readEnv,verify=verifyCloudflareAccessJwt,fetcher=fetch,accessAudience=ACCESS.ADIGUN_ACCESS_AUD,readOnly=false}){
+export function createAccountService({readEnv,readRoles=()=>undefined,verify=verifyCloudflareAccessJwt,fetcher=fetch,accessAudience=ACCESS.ADIGUN_ACCESS_AUD,readOnly=false}){
  return async function(request){
   if(!['GET','POST'].includes(request.method))return json({error:'Method not allowed'},405);
-  const identity=await verify(request,{...ACCESS,ADIGUN_ACCESS_AUD:accessAudience});if(!identity.ok)return json({error:'Owner authentication required'},401);
+  const identity=await verify(request,{...ACCESS,ADIGUN_ACCESS_AUD:accessAudience,ADIGUN_ADMIN_ROLES:readRoles()});
+  if(!identity.ok)return json({error:'Account operator authentication required'},401);
+  const role=identity.identity?.role||'Owner';
+  if(role!=='Owner'&&role!=='Operator')return json({error:'Account operator role required'},403);
   if(readOnly&&request.method!=='GET')return json({error:'Account changes are disabled in preview'},405);
   const url=new URL(request.url),resource=url.searchParams.get('resource')||'users';
   const project=readEnv('SUPABASE_URL');let secret;
@@ -36,7 +39,7 @@ export function createAccountService({readEnv,verify=verifyCloudflareAccessJwt,f
    const user=await api(targetPath);if(account(user).owner)return json({error:'The owner account is protected from this action'},403);
    const reason=typeof body.reason==='string'?body.reason.trim():'';if(reason.length<10||reason.length>500)return json({error:'Provide an audit reason of 10 to 500 characters'},400);
    const confirmation=(body.action==='pause_login_24h'?'PAUSE LOGIN ':'ALLOW LOGIN ')+String(user.email||'').trim();if(body.confirmation!==confirmation)return json({error:'Confirmation must name the exact action and account email'},400);
-   const actorEmail=String(identity.identity?.email||OWNER).trim().toLowerCase();if(!PROTECTED.has(actorEmail))return json({error:'Owner authentication required'},401);
+   const actorEmail=String(identity.identity?.email||OWNER).trim().toLowerCase();if((role==='Owner'&&!PROTECTED.has(actorEmail))||(role==='Operator'&&!identity.identity?.email))return json({error:'Account operator authentication required'},401);
    const requestId=body.request_id?.toLowerCase()||crypto.randomUUID();
    const auditPath=operations+'?id=eq.'+requestId;
    const audit=await api(operations+'?on_conflict=id',{

@@ -13,6 +13,21 @@ const WORKERS_DEV='hephzibahbehulah-github-io.hephzibah-behulah.workers.dev';
 const MAIN=new Set([ROOT,'www.'+ROOT]);
 const reply=(status,message)=>new Response(message,{status,headers:{'content-type':'text/plain; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
 
+const operationsAssets = new Set([
+  '/_hb/operations/index.html', '/_hb/operations/operations.css',
+  '/_hb/operations/operations.js', '/_hb/admin-cinema/hb-mark.png'
+]);
+
+function permitsPrivateRoute(role, request, route, path) {
+  if (role === 'Owner') return true;
+  if (role !== 'Operator' && role !== 'Viewer') return false;
+  const read = request.method === 'GET' || request.method === 'HEAD';
+  if (read && (operationsAssets.has(path) || path === '/api/admin/security/session' || route.kind === 'admin-releases')) return true;
+  if (role !== 'Operator') return false;
+  return (read && route.kind === 'admin-incidents') ||
+    (route.kind === 'admin-accounts' && (read || request.method === 'POST' && path === '/api/admin/accounts'));
+}
+
 export function resolveRoute(url){
   const host=url.hostname.toLowerCase(),path=url.pathname;
   if(host==='www.'+ROOT)return {kind:'redirect',privateHost:false,location:'https://'+ROOT+path};
@@ -75,6 +90,7 @@ export function createPlatform({legacy,verifyAdmin,cyberAI,accountAdmin,memberAu
     }
     if(route.privateHost){
       const verified=await verifyAdmin(request,env);
+      if(verified.ok&&!permitsPrivateRoute(verified.identity?.role??'Owner',request,route,url.pathname))return reply(403,'This role cannot access the requested operation');
       if(verified.ok&&!['GET','HEAD','OPTIONS'].includes(request.method)&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return reply(403,'Same-origin administrator request required');
       if(verified.ok&&route.kind==='admin-repositories')return adminRepositories(request,env,verified);
       if(verified.ok&&route.kind==='admin-releases')return adminReleases(request,env,verified);
