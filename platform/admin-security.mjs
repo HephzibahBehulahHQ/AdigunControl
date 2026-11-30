@@ -34,7 +34,7 @@ export async function adminSecurity(request,env,verified,{fetcher=fetch,now=()=>
  if(!verified?.ok||!verified.identity?.email)return json({error:'Verified owner identity required'},401);
  if(request.method!=='GET')return json({error:'Read-only endpoint'},405);
  const url=new URL(request.url);
- const session={email:verified.identity.email,role:'Owner',provider:'Cloudflare Access',expiresAt:Number.isFinite(verified.claims?.exp)?new Date(verified.claims.exp*1000).toISOString():null,serverTime:new Date(now()).toISOString(),mfa:'Provider policy must be checked in Cloudflare; not inferred from this token',logout:'/cdn-cgi/access/logout'};
+ const session={email:verified.identity.email,role:verified.identity.role||'Owner',provider:'Cloudflare Access',expiresAt:Number.isFinite(verified.claims?.exp)?new Date(verified.claims.exp*1000).toISOString():null,serverTime:new Date(now()).toISOString(),mfa:'Provider policy must be checked in Cloudflare; not inferred from this token',logout:'/cdn-cgi/access/logout'};
  if(url.pathname.endsWith('/session')){console.info('HB_ADMIN_SESSION_CHECK',{actor:session.email});return json({session});}
  if(!env.ADMIN_AI_LIMITER?.limit)return json({error:'Admin monitoring rate limiter is not configured'},503);
  if(!(await env.ADMIN_AI_LIMITER.limit({key:'admin-security:'+session.email})).success)return json({error:'Please wait before refreshing the security report'},429);

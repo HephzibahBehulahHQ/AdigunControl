@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>AdigunControl</title>
+  <link rel="stylesheet" href="/_hb/operations/operations.css">
+  <script src="/_hb/operations/operations.js" type="module"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="home" viewBox="0 0 24 24"><path d="m2 11 10-9 10 9M5 9v12h5v-7h4v7h5V9"/></symbol>
+    <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M3 22a9 9 0 0 1 18 0Z"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="alert" viewBox="0 0 24 24"><path d="M10 3a2 2 0 0 1 4 0l8 15a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3ZM12 8v5m0 4h.01"/></symbol>
+    <symbol id="log" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h8m-8 5h8m-8 5h5"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M12 1c2 7 4 9 11 11-7 2-9 4-11 11-2-7-4-9-11-11 7-2 9-4 11-11Z"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2c4 3 7 3 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6c2-1 5-1 9-4Z"/></symbol>
+  </svg>
+  <aside class="sidebar">
+    <a class="brand" href="#overview">
+      <img src="/_hb/admin-cinema/hb-mark.png" width="250" height="162" alt="">
+      <span><strong>AdigunControl</strong><small>for Hephzibah Behulah</small></span>
+    </a>
+    <nav aria-label="Operations">
+      <a href="#overview" aria-current="page"><svg><use href="#home"/></svg>Overview</a>
+      <a href="#users"><svg><use href="#user"/></svg>Users</a>
+      <a href="#releases"><svg><use href="#layers"/></svg>Releases</a>
+      <a href="#incidents"><svg><use href="#alert"/></svg>Incidents</a>
+      <a href="#siem"><svg><use href="#shield"/></svg>Security Events</a>
+      <a href="#audit"><svg><use href="#log"/></svg>Audit Log</a>
+      <a class="ai-link" href="/admin/#operator"><svg><use href="#spark"/></svg>Adigun AI</a>
+      <a class="command-room-link" href="/admin/"><svg><use href="#home"/></svg>Command Room</a>
+    </nav>
+  </aside>
+  <header class="topbar">
+    <select id="environment" aria-label="Environment"><option>Preview</option><option>Production</option></select>
+    <span id="role">—</span>
+    <span id="access"><i></i><span>Checking access</span></span>
+  </header>
+  <main class="workspace">
+    <h1 id="page-title">Operations overview</h1>
+    <p class="subtitle" id="subtitle">Connecting to live records…</p>
+    <section id="overview">
+      <div class="summary" aria-label="Operations summary">
+        <a href="#users"><svg><use href="#user"/></svg><span><strong>Accounts</strong><small id="accounts-summary">Checking…</small></span></a>
+        <a href="#releases"><svg><use href="#layers"/></svg><span><strong>Releases</strong><small id="releases-summary">Checking…</small></span></a>
+        <a href="#incidents"><svg><use href="#shield"/></svg><span><strong>Incidents</strong><small id="incidents-summary">Checking…</small></span></a>
+      </div>
+      <h2>Needs attention</h2>
+      <div class="table-box">
+        <table>
+          <thead><tr><th scope="col">Item</th><th scope="col">Environment</th><th scope="col">Status</th></tr></thead>
+          <tbody id="queue"></tbody>
+        </table>
+      </div>
+      <h2>Recent audit activity</h2>
+      <ul class="activity" id="activity"></ul>
+    </section>
+    <section id="detail-view" hidden></section>
+  </main>
+  <aside class="review" aria-labelledby="review-title">
+    <h2 id="review-title">Review action</h2>
+    <div id="review-content"><p>Select an item to view its details.</p></div>
+    <p id="feedback" role="status" hidden></p>
+  </aside>
+  <dialog id="confirmation">
+    <form id="confirm-form">
+      <h2>Confirm account action</h2>
+      <p id="confirm-instructions"></p>
+      <label>Confirmation<input id="confirm-value" required autocomplete="off"></label>
+      <label>Audit reason<textarea id="confirm-reason" required minlength="10" maxlength="500"></textarea></label>
+      <p id="confirm-error" role="alert"></p>
+      <div class="dialog-actions"><button class="primary">Run account action</button><button id="cancel" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

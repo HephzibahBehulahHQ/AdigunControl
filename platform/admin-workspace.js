@@ -30,7 +30,7 @@
   const switcher = document.createElement('nav');
   switcher.className = 'hb-workspace-switcher';
   switcher.setAttribute('aria-label', 'Admin workspaces');
-  for (const [label, url] of [['Control', '/'], ['Tool Lab', '/admin/tools/'], ['Cyber OS', '/admin/cyber-os/']]) {
+  for (const [label, url] of [['Control', '/admin/'], ['Operations', '/'], ['Tool Lab', '/admin/tools/'], ['Cyber OS', '/admin/cyber-os/']]) {
     const link = document.createElement('a');
     link.href = url;
     link.textContent = label;

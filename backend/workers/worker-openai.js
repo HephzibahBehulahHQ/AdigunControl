@@ -5,6 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import legacy from "./worker-v2.js";
 import {accountGateway} from "../../platform/admin-accounts.mjs";
 import {boundSandboxOutput} from "../../platform/sandbox-limits.mjs";
+import {draftValidationRerun} from "../../platform/admin-releases.mjs";
 
 const SANDBOX_INACTIVITY_TIMEOUT_MS=30*60*1000;
 export class Sandbox extends DurableObject {
@@ -1454,6 +1455,8 @@ async function privateAgent(request, env, url, ctx) {
   try { body = await request.json(); } catch { return json(request,{ok:false,error:"Invalid JSON."},400); }
   const task = String(body?.task || body?.message || "").trim();
   if (!task) return json(request,{ok:false,error:"Describe what you want ADIGUN to investigate."},400);
+  const approvalDraft = await draftValidationRerun(request, env, identity, task);
+  if (approvalDraft) return json(request, {ok:true, mode:"approval-draft", ...approvalDraft});
 
   // Routine greetings are conversation, not investigations. Do not run passive
   // inspections, generate a task report, or attach an action plan to them.

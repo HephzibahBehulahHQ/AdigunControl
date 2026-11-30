@@ -67,6 +67,10 @@
       {
         "class_name": "Sandbox",
         "name": "Sandbox"
+      },
+      {
+        "class_name": "AdminApprovalLedger",
+        "name": "ADMIN_APPROVALS"
       }
     ]
   },
@@ -76,9 +80,14 @@
         "Sandbox"
       ],
       "tag": "adigun-sandbox-v1"
+    },
+    {
+      "new_sqlite_classes": ["AdminApprovalLedger"],
+      "tag": "adigun-approvals-v1"
     }
   ],
   "vars": {
+    "ADIGUN_CLOUDFLARE_ACCOUNT_ID": "4ba25f0c9e0b7bf55d54d129acd63251",
     "SANDBOX_LOG_LEVEL": "info",
     "SANDBOX_LOG_FORMAT": "json",
     "ADIGUN_ADMIN_HOST": "admin-preview.hephzibahbehulah.com"

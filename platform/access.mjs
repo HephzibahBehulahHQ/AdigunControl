@@ -1,5 +1,15 @@
 const keys=new Map();
 function decode(value){const raw=atob(value.replaceAll('-','+').replaceAll('_','/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));}
+function roleFor(email, owner, configuredRoles) {
+  if (email === owner) return 'Owner';
+  if (!configuredRoles) return null;
+  try {
+    const roles = JSON.parse(configuredRoles);
+    const role = roles && Object.hasOwn(roles, email) ? roles[email] : null;
+    return role === 'Operator' || role === 'Viewer' ? role : null;
+  } catch { return null; }
+}
+
 export async function verifyCloudflareAccessJwt(request,env,{fetcher=fetch,now=()=>Date.now()}={}){
   const configured=String(env.ADIGUN_ACCESS_TEAM_DOMAIN||env.TEAM_DOMAIN||'').trim().replace(/\/+$/,'');
   const issuer=configured.startsWith('https://')?configured:'https://'+configured;
@@ -13,7 +23,9 @@ export async function verifyCloudflareAccessJwt(request,env,{fetcher=fetch,now=(
     const parts=token.split('.');if(parts.length!==3||parts.some(x=>!x))return {ok:false,code:'invalid_assertion_format'};
     const header=JSON.parse(new TextDecoder().decode(decode(parts[0]))),claims=JSON.parse(new TextDecoder().decode(decode(parts[1])));
     const seconds=now()/1000,aud=Array.isArray(claims.aud)?claims.aud:[claims.aud];
-    if(header.alg!=='RS256'||typeof header.kid!=='string'||claims.iss!==issuer||!aud.includes(audience)||typeof claims.exp!=='number'||!Number.isFinite(claims.exp)||claims.exp<=seconds||claims.nbf!==undefined&&(typeof claims.nbf!=='number'||!Number.isFinite(claims.nbf)||claims.nbf>seconds+60)||String(claims.email||'').toLowerCase()!==email)return {ok:false,code:'assertion_claims_rejected'};
+    const signedEmail=typeof claims.email==='string'?claims.email.toLowerCase():'';
+    const role=signedEmail&&roleFor(signedEmail,email,env.ADIGUN_ADMIN_ROLES);
+    if(header.alg!=='RS256'||typeof header.kid!=='string'||claims.iss!==issuer||!aud.includes(audience)||typeof claims.exp!=='number'||!Number.isFinite(claims.exp)||claims.exp<=seconds||claims.nbf!==undefined&&(typeof claims.nbf!=='number'||!Number.isFinite(claims.nbf)||claims.nbf>seconds+60)||!role)return {ok:false,code:'assertion_claims_rejected'};
     const keyId=issuer+'#'+header.kid;let cached=keys.get(keyId);
     if(!cached||cached.expires<now()){
       stage='signing_keys_fetch';
@@ -26,6 +38,6 @@ export async function verifyCloudflareAccessJwt(request,env,{fetcher=fetch,now=(
     }
     stage='signature_verify';
     const valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',cached.key,decode(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
-    return valid?{ok:true,identity:{email},claims}:{ok:false,code:'assertion_signature_rejected'};
+    return valid?{ok:true,identity:{email:signedEmail,role},claims}:{ok:false,code:'assertion_signature_rejected'};
   }catch(error){const name=['SyntaxError','TypeError','DataError','OperationError','TimeoutError','AbortError','InvalidCharacterError'].includes(error?.name)?error.name:'Error';return {ok:false,code:'assertion_verification_error_'+stage+'_'+name};}
 }
