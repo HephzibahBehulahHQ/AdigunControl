@@ -1,4 +1,4 @@
-import {eligiblePreviewValidation, previewValidationBranch} from './admin-approvals.mjs';
+import {eligiblePreviewValidation, isApprovalRehearsal, previewValidationBranch} from './admin-approvals.mjs';
 
 const repository = 'HephzibahBehulahHQ/AdigunControl';
 const github = 'https://api.github.com/repos/' + repository;
@@ -41,18 +41,20 @@ export async function adminReleases(request, env, verified, fetcher = fetch) {
     if (!Array.isArray(runs)) throw new Error('Unexpected GitHub workflow response');
     return runs;
   };
-  const describe = ({id, status, conclusion, created_at, run_attempt, head_sha}) => ({
-    id, status, conclusion, createdAt: created_at, attempt: run_attempt, commit: head_sha,
-    url: 'https://github.com/' + repository + '/actions/runs/' + id
+  const describe = run => ({
+    id: run.id, status: run.status, conclusion: run.conclusion, createdAt: run.created_at,
+    attempt: run.run_attempt, commit: run.head_sha, rehearsal: isApprovalRehearsal(run),
+    url: 'https://github.com/' + repository + '/actions/runs/' + run.id
   });
   const candidates = new URL(request.url).hostname === 'admin-preview.hephzibahbehulah.com' && verified.identity.role === 'Owner'
-    ? list({branch: previewValidationBranch, event: 'push', status: 'failure', per_page: '10'})
+    ? list({branch: previewValidationBranch, status: 'failure', per_page: '10'})
         .then(runs => { result.approvalCandidates = runs.filter(eligiblePreviewValidation).map(describe); })
         .catch(() => { result.approvalCandidates = null; })
     : null;
   try {
     const runs = await list({head_sha: commit, per_page: '20'});
-    result.runs = runs.filter(run => typeof run?.head_sha === 'string' && run.head_sha.toLowerCase() === commit && Number.isSafeInteger(run.id) && run.id > 0).map(describe);
+    result.runs = runs.filter(run => typeof run?.head_sha === 'string' && run.head_sha.toLowerCase() === commit &&
+      Number.isSafeInteger(run.id) && run.id > 0 && !isApprovalRehearsal(run)).map(describe);
     const latest = result.runs[0];
     result.verification = !latest ? 'no-matching-run'
       : latest.status !== 'completed' ? 'pending'

@@ -1,10 +1,16 @@
 name: Validate private Admin
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.approval_rehearsal && 'AdigunControl approval rehearsal' || github.event.head_commit.message || github.workflow }}
 
 on:
   pull_request:
   push:
     branches: [main, 'codex/**']
   workflow_dispatch:
+    inputs:
+      approval_rehearsal:
+        description: Fail the first preview validation attempt to test the approval path
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,3 +34,8 @@ jobs:
           test -s dist-admin/_hb/admin-cinema/knowledge-library.json
           test -s dist-admin/data/source-library.json
           test ! -e dist-admin/index.html
+      - name: End the first approval rehearsal attempt
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.approval_rehearsal && github.ref == 'refs/heads/codex/adiguncontrol-release-evidence' && github.run_attempt == 1 }}
+        run: |
+          echo 'Expected failure for the preview-only approval rehearsal.'
+          exit 1

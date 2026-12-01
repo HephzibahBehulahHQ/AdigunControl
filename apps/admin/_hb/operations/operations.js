@@ -389,7 +389,7 @@ function renderSecurityEvents(detail) {
   }));
   const workflowRuns = new Map([...(release?.runs || []), ...(release?.approvalCandidates || [])].map(run => [run.id, run]));
   const github = [...workflowRuns.values()].map(run => ({
-    source: securitySources[2], title: 'Admin validation · ' + (run.conclusion || run.status),
+    source: securitySources[2], title: (run.rehearsal ? 'Approval rehearsal' : 'Admin validation') + ' · ' + (run.conclusion || run.status),
     timestamp: run.createdAt, reference: '#' + run.id, url: run.url
   }));
   const events = [...cloudflare, ...account, ...github].filter(event => Number.isFinite(Date.parse(event.timestamp)))
@@ -468,7 +468,7 @@ function renderView() {
         const failures = node('ul');
         for (const run of candidates) {
           const entry = node('li');
-          const link = node('a', 'GitHub run #' + run.id + ' · ' + run.commit.slice(0, 8));
+          const link = node('a', (run.rehearsal ? 'Approval rehearsal #' : 'GitHub run #') + run.id + ' · ' + run.commit.slice(0, 8));
           link.href = run.url;
           entry.append(link, document.createTextNode(' '), button('Review failed jobs', () => reviewValidation(run)));
           failures.append(entry);

@@ -16,6 +16,7 @@ test('release evidence uses only runs for the deployed commit', async () => {
     assert.equal(url.origin, 'https://api.github.com');
     assert.equal(url.searchParams.get('head_sha'), commit);
     return Response.json({workflow_runs: [
+      {id: 5, head_sha: commit, status: 'completed', conclusion: 'failure', event: 'workflow_dispatch', display_title: 'AdigunControl approval rehearsal'},
       {id: 4, head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success'},
       {id: 3, head_sha: commit, status: 'completed', conclusion: 'failure'}
     ]});
