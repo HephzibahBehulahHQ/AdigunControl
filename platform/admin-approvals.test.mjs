@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {adminApprovals, executeApproval} from './admin-approvals.mjs';
+import {adminApprovals, eligiblePreviewValidation, executeApproval} from './admin-approvals.mjs';
 
 const preview = 'https://admin-preview.hephzibahbehulah.com';
 const request = {decision: 'approve', runId: 42, attempt: 1, commit: 'a'.repeat(40), actor: 'owner@example.test'};
@@ -20,6 +20,13 @@ function memory() {
   };
   return store;
 }
+
+test('only the named manual rehearsal on the preview branch is eligible', () => {
+  const manual = {...run, event: 'workflow_dispatch', display_title: 'AdigunControl approval rehearsal'};
+  assert.equal(eligiblePreviewValidation(manual), true);
+  assert.equal(eligiblePreviewValidation({...manual, display_title: 'Ordinary manual validation'}), false);
+  assert.equal(eligiblePreviewValidation({...manual, head_branch: 'main'}), false);
+});
 
 test('concurrent approval dispatches only once and an observed next attempt verifies it', async () => {
   const store = memory();

@@ -3,11 +3,14 @@ const api = 'https://api.github.com/repos/' + repo + '/actions/runs/';
 const preview = 'admin-preview.hephzibahbehulah.com';
 const workflow = '.github/workflows/admin-validation.yml';
 export const previewValidationBranch = 'codex/adiguncontrol-release-evidence';
+const rehearsalTitle = 'AdigunControl approval rehearsal';
+export const isApprovalRehearsal = run => run?.event === 'workflow_dispatch' && run.display_title === rehearsalTitle;
 const reply = (data, status = 200) => Response.json(data, {status, headers: {'cache-control': 'private, no-store'}});
 const validNumber = value => Number.isSafeInteger(value) && value > 0;
 const matches = (run, request) => !!run && run.id === request.runId &&
   run.head_sha === request.commit && run.path === workflow && run.head_repository?.full_name === repo &&
-  run.event === 'push' && run.head_branch === previewValidationBranch;
+  run.head_branch === previewValidationBranch &&
+  (run.event === 'push' || isApprovalRehearsal(run));
 
 export const eligiblePreviewValidation = run =>
   matches(run, {runId: run?.id, commit: run?.head_sha}) &&
