@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {adminDeploymentConfiguration} from './admin-deployment-config.mjs';
 import {pathToFileURL} from 'node:url';
 const profiles = [
   {name:'adigun-control-preview',host:'admin-preview.hephzibahbehulah.com',label:'preview',sandbox:'adigun-control-preview-sandbox'},
@@ -91,7 +92,7 @@ async function containerState(config, profile, settings, request) {
   const [application]=matches.values();
   return {sourceName:state(application.name===expectedName),workerDerivedNameMatches:application.name===derivedName,namespace:'matches',schedulingPolicy:state(application.scheduling_policy===declared.scheduling_policy),identityPresent:true,identityMatchesNamespace:state(application.id===sandbox.namespace_id)};
 }
-export async function inspectAdminDeployment({config,token,fetcher=fetch}) {
+export async function inspectAdminDeployment({config,token,fetcher=fetch,proposedProfiles=false}) {
   const account=config?.account_id;
   if(!namespaceId.test(account||'')||!token)throw Error('Existing Cloudflare account credentials are required');
   const accountPath='/accounts/'+account;
@@ -107,14 +108,15 @@ export async function inspectAdminDeployment({config,token,fetcher=fetch}) {
   for(const profile of profiles){
     const settings=await request('/workers/scripts/'+profile.name+'/settings');
     if(!settings)throw Error('Worker settings metadata was not verified');
-    internal.push(settings);const report=compare(config,profile,settings);
-    const [version,container]=await Promise.all([activeVersion(profile,request),containerState(config,profile,settings,request)]);
+    const proposed=proposedProfiles?adminDeploymentConfiguration(config,profile.label):config;
+    internal.push(settings);const report=compare(proposed,profile,settings);
+    const [version,container]=await Promise.all([activeVersion(profile,request),containerState(proposed,profile,settings,request)]);
     const script=Array.isArray(scripts)?scripts.find(script=>script?.id===profile.name):null;
     report.activeVersionMetadata=version?'confirmed':notConfirmed;
-    report.sourceAssetAccessGuard=config.assets?.run_worker_first===true?'enabled':'missing';
+    report.sourceAssetAccessGuard=proposed.assets?.run_worker_first===true?'enabled':'missing';
     report.activeResourceMetadataCoverage=version?Object.keys(version.resources).filter(key=>['assets','bindings','script','script_runtime'].includes(key)).sort():[];
-    report.assetRouting=assetState(config,version);
-    report.migrationTag=migrationState(config,script,version);
+    report.assetRouting=assetState(proposed,version);
+    report.migrationTag=migrationState(proposed,script,version);
     report.containerApplication=container;
     report.sourceProfileCompatible=report.bindingProfileCompatible&&report.sourceAssetAccessGuard==='enabled'&&report.assetRouting==='matches'&&report.migrationTag==='matches'&&container.sourceName==='matches'&&container.namespace==='matches'&&container.schedulingPolicy==='matches'&&container.identityPresent&&container.identityMatchesNamespace==='matches';
     let boundary;
@@ -128,9 +130,9 @@ export async function inspectAdminDeployment({config,token,fetcher=fetch}) {
     reports.push(report);
   }
   const sandboxIds=internal.map(settings=>settings.bindings.find(binding=>binding.name==='Sandbox')?.namespace_id);
-  return{readOnly:true,privateValuesDisclosed:false,workers:reports,sandboxIsolation:sandboxIds.every(value=>namespaceId.test(value||''))&&new Set(sandboxIds).size===profiles.length?'distinct existing namespaces':notConfirmed,policyCoverage:'Login boundary observed only; Access policy rules and MFA are not inferred. No deploy, configuration, binding, route or domain operation was performed.'};
+  return{comparisonMode:proposedProfiles?'target proposals':'raw source',readOnly:true,privateValuesDisclosed:false,workers:reports,sandboxIsolation:sandboxIds.every(value=>namespaceId.test(value||''))&&new Set(sandboxIds).size===profiles.length?'distinct existing namespaces':notConfirmed,policyCoverage:'Login boundary observed only; Access policy rules and MFA are not inferred. No deploy, configuration, binding, route or domain operation was performed.'};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- try{const config=JSON.parse(fs.readFileSync(new URL('../wrangler.json',import.meta.url),'utf8'));const result=await inspectAdminDeployment({config,token:process.env.CLOUDFLARE_API_TOKEN});console.log(JSON.stringify(result,null,2));}
+ try{if(process.argv.slice(2).some(arg=>arg!=='--proposed-profiles'))throw Error('Unknown inspection option');const config=JSON.parse(fs.readFileSync(new URL('../wrangler.json',import.meta.url),'utf8'));const result=await inspectAdminDeployment({config,token:process.env.CLOUDFLARE_API_TOKEN,proposedProfiles:process.argv.includes('--proposed-profiles')});console.log(JSON.stringify(result,null,2));}
  catch(error){console.error(error.message==='Existing Cloudflare account credentials are required'?error.message:'Read-only Admin configuration inspection could not complete. No deployment was attempted.');process.exitCode=1;}
 }

@@ -1,5 +1,5 @@
 /* Progressive navigation: collapsible sidebar groups, active-section tracking and mobile drawer. */
-(()=>{"use strict";
+(()=>{"use strict";if(document.documentElement.dataset.hbAdminShell==='true')return;
 function splitCyberNavigation(sidebar){
  const nav=sidebar.querySelector("#cyberNav");
  if(!nav||nav.dataset.hbGrouped==="1")return;

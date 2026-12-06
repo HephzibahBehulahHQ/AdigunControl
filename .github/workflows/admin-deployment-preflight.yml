@@ -1,6 +1,11 @@
 name: Inspect Admin deployment compatibility
 on:
   workflow_dispatch:
+    inputs:
+      proposed_profiles:
+        description: Compare reviewed per-target proposals instead of raw source (read only)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -19,4 +24,10 @@ jobs:
       - name: Inspect known Admin Workers without publishing private values
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node platform/admin-deployment-preflight.mjs
+          INSPECT_PROPOSALS: ${{ inputs.proposed_profiles }}
+        run: |
+          if [ "$INSPECT_PROPOSALS" = "true" ]; then
+            node platform/admin-deployment-preflight.mjs --proposed-profiles
+          else
+            node platform/admin-deployment-preflight.mjs
+          fi

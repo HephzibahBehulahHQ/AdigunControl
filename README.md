@@ -1,6 +1,6 @@
 # Adigun Control
 
-Private source repository for admin.hephzibahbehulah.com.
+Source repository for the Cloudflare Access-protected admin.hephzibahbehulah.com application. Repository visibility does not grant administrator access.
 
 Build the Admin assets with `node platform/build.mjs` and run the local checks with `node --test platform/*.test.mjs`. Workers.dev and version preview URLs are disabled for both environments.
 
@@ -29,3 +29,7 @@ Preview validation approvals use the dedicated `ADIGUN_GITHUB_APPROVAL_TOKEN` se
 - The Admin toolbar now reads `/api/admin/security/session`, which verifies the current Cloudflare Access owner session. Its account dot is green only after a verified identity response; a failed check stays unverified.
 - The Admin workspace keeps the shared company footer, logo, attribution, and social links. The workspace adds only an icon-only back-to-top control.
 - `node --test platform/*.test.mjs` passes 77/77 after these changes. A clean production build and live browser check remain outstanding; do not attach the Admin hostname until the Cloudflare Access policy and required secrets are confirmed.
+
+## Admin interface rebuild
+
+See [docs/ADMIN_REBUILD.md](docs/ADMIN_REBUILD.md) for the shared private shell, source-backed operations views, retained workspace inventory, verification scope and publication boundary. This checkpoint is not a claim that the redesigned Worker is deployed.

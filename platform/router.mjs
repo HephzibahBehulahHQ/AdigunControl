@@ -1,3 +1,4 @@
+import {adminProducts} from './admin-products.mjs';
 import {adminRepositories} from './admin-repositories.mjs';
 import {publicAuth} from './public-auth.mjs';
 import {publicServiceWorker} from './public-sw.mjs';
@@ -16,7 +17,10 @@ const reply=(status,message)=>new Response(message,{status,headers:{'content-typ
 
 const operationsAssets = new Set([
   '/_hb/operations/index.html', '/_hb/operations/operations.css',
-  '/_hb/operations/operations.js', '/_hb/admin-cinema/hb-mark.png'
+  '/_hb/operations/operations.js', '/_hb/operations/operations-model.js',
+  '/_hb/admin-shell.js', '/_hb/admin-shell.css', '/_hb/admin-cinema/hb-mark.png',
+  '/_hb/language-system.js', '/_hb/data/translations/en.json', '/_hb/data/translations/de.json',
+  '/_hb/data/translations/yo.json', '/_hb/data/translations/pid.json'
 ]);
 const operationsCsp = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'",
@@ -52,7 +56,7 @@ export function resolveRoute(url){
   let decoded;try{decoded=decodeURIComponent(path);}catch{return {kind:'reject',status:400};}
   if(decoded.includes('\\')||decoded.split('/').some(x=>x==='..'||x==='.')||decoded.includes('\0')||decoded.startsWith('/_apps/'))return {kind:'reject',status:404};
   const privateHost=PRIVATE.has(host);
-  if(!privateHost&&/^\/_hb\/(?:admin-cinema|operations)(?:\/|$)/.test(decoded))return {kind:'reject',status:404};
+  if(!privateHost&&(/^\/_hb\/(?:admin-cinema|operations)(?:\/|$)/.test(decoded)||/^\/_hb\/admin-shell\.(?:js|css)$/.test(decoded)))return {kind:'reject',status:404};
   if(!privateHost&&(decoded.startsWith('/api/admin/')||['/admin','/admin/','/admin.html','/admin-tools.html','/api/automation/demo'].includes(decoded)))return {kind:'reject',status:404};
   if(!privateHost&&path.startsWith('/api/member/'))return {kind:'member',privateHost:false};
   if(!privateHost&&['/account','/account/','/account.html'].includes(path))return {kind:'account',privateHost:false};
@@ -61,6 +65,7 @@ export function resolveRoute(url){
   if(!privateHost&&path==='/_hb/release.json')return {kind:'status',privateHost:false};
   if(path==='/api/cyber/chat')return {kind:'cyber-ai',privateHost};
   if(privateHost&&['/and','/and/'].includes(path))return {kind:'app',privateHost:true,app:'admin',prefix:'',base:'/',path:'/admin.html'};
+  if(privateHost&&path==='/api/admin/products')return {kind:'admin-products',privateHost:true};
   if(privateHost&&path==='/api/admin/repositories')return {kind:'admin-repositories',privateHost:true};
   if(privateHost&&path==='/api/admin/releases')return {kind:'admin-releases',privateHost:true};
   if(privateHost&&path==='/api/admin/incidents')return {kind:'admin-incidents',privateHost:true};
@@ -109,6 +114,7 @@ export function createPlatform({legacy,verifyAdmin,cyberAI,accountAdmin,memberAu
       const verified=await verifyAdmin(request,env);
       if(verified.ok&&!permitsPrivateRoute(verified.identity?.role??'Owner',request,route,url.pathname))return reply(403,'This role cannot access the requested operation');
       if(verified.ok&&!['GET','HEAD','OPTIONS'].includes(request.method)&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return reply(403,'Same-origin administrator request required');
+      if(verified.ok&&route.kind==='admin-products')return adminProducts(request,env,verified);
       if(verified.ok&&route.kind==='admin-repositories')return adminRepositories(request,env,verified);
       if(verified.ok&&route.kind==='admin-releases')return adminReleases(request,env,verified);
       if(verified.ok&&route.kind==='admin-incidents')return adminIncidents(request,env,verified);

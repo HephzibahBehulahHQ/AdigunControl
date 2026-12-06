@@ -100,3 +100,11 @@ test('missing credentials and required provider failures expose no response body
  let called=false;await assert.rejects(inspectAdminDeployment({config,fetcher:()=>{called=true;}}),/credentials/);assert.equal(called,false);
  await assert.rejects(inspectAdminDeployment({config,token:hidden,fetcher:async()=>new Response(hidden,{status:403})}),/Worker settings metadata was not verified/);
 });
+
+test('target proposals preserve separate profiles without converting absent asset evidence to readiness',async()=>{
+ const f=fixture((result,kind)=>{if(kind==='version')delete result.resources.assets;});
+ const result=await inspectAdminDeployment({config,token:hidden,fetcher:f.fetcher,proposedProfiles:true});
+ assert.equal(result.comparisonMode,'target proposals');assert.equal(f.calls.length,12);
+ for(const worker of result.workers){assert.equal(worker.bindingProfileCompatible,true);assert.equal(worker.migrationTag,'matches');assert.equal(worker.assetRouting,'not confirmed');assert.equal(worker.sourceProfileCompatible,false);assert.equal(worker.publicationReady,false);}
+ redacted(result);
+});
