@@ -43,3 +43,6 @@ html[data-hb-admin-shell=true] :is(.os-top,.topbar){visibility:hidden}
 /* Keep legacy workspace navigation in a single vertical scroll region. */
 .hb-admin-redesign .os-sidebar .os-nav{display:grid!important;grid-template-columns:minmax(0,1fr);overflow:visible!important;min-width:0}
 .hb-admin-redesign .os-sidebar .os-nav a{min-width:0!important;width:auto;white-space:normal!important;overflow-wrap:anywhere;flex:initial!important}
+
+/* One task taxonomy across all private entry points. */
+.hb-admin-nav-group{display:grid;gap:4px;min-width:0}.hb-admin-global-nav .hb-admin-nav-group small{display:block;white-space:normal;line-height:1.6}

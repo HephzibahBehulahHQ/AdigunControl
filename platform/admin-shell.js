@@ -1,4 +1,4 @@
-import {requireSession} from '/_hb/operations/operations-model.js';
+import {requireSession, navigationForRole} from '/_hb/operations/operations-model.js';
 /* Private presentation shell. Authorization remains enforced by the Worker. */
 const root = document.documentElement;
 if (root.dataset.hbAdminShell === 'true') mount();
@@ -18,11 +18,6 @@ function mount() {
   const oldHeader = document.querySelector(operations ? '.topbar' : '.os-top');
   if (!sidebar || !oldHeader) return;
   const brands = [['⚡', 'Elektroniker'], ['📈', 'Trading'], ['🤖', 'AI'], ['✝️', 'Evangelist'], ['🏛️', 'Politics']];
-  const destinations = [
-    ['Overview', '/#overview'], ['Assets & reconnaissance', '/#assets'], ['Products', '/#products'],
-    ['Users & access', '/#users'], ['Releases', '/#releases'], ['Protection & cases', '/#incidents'],
-    ['Security events', '/#siem'], ['Content & catalogue', '/#content'], ['Audit log', '/#audit'], ['Connections', '/#connections']
-  ];
   const header = make('header', undefined, 'hb-admin-top'); header.id = 'hb-admin-header';
   const toggle = button('☰', 'Open navigation'); toggle.className = 'hb-admin-menu'; toggle.setAttribute('aria-expanded', 'false');
   sidebar.id = 'hb-admin-navigation'; toggle.setAttribute('aria-controls', sidebar.id);
@@ -78,19 +73,24 @@ function mount() {
   oldHeader.replaceWith(controls); document.body.prepend(header);
   const measureHeader = () => root.style.setProperty('--hb-top-height', Math.ceil(header.getBoundingClientRect().height) + 'px');
   new ResizeObserver(measureHeader).observe(header); measureHeader();
-  sidebar.querySelector('.brand, .os-brand')?.remove();
-  if (operations) sidebar.replaceChildren();
-  const global = make('nav', undefined, 'hb-admin-global-nav'); global.setAttribute('aria-label', 'Admin operations');
-  global.append(make('small', 'OPERATIONS'));
-  for (const [label, href] of destinations) global.append(link(label, href));
-  const workspaceNav = make('nav', undefined, 'hb-admin-global-nav hb-admin-workspaces'); workspaceNav.setAttribute('aria-label', 'Admin workspaces');
-  workspaceNav.append(make('small', 'WORKSPACES'));
-  for (const [label, href] of [['Command Room', '/admin/'], ['Tool Lab', '/admin/tools/'], ['Cyber OS', '/admin/cyber-os/']]) workspaceNav.append(link(label, href));
-  sidebar.prepend(global, workspaceNav);
-  for (const node of sidebar.querySelectorAll('a[href]')) {
-    const href = node.getAttribute('href'); if (href?.startsWith('#')) node.href = location.pathname + location.search + href;
+  // Keep legacy navigation inert for compatibility review; content and deep links remain intact.
+  const legacyNavigation = make('template'); legacyNavigation.id = 'hb-admin-legacy-navigation';
+  legacyNavigation.content.append(...sidebar.childNodes); sidebar.append(legacyNavigation);
+  const global = make('nav', undefined, 'hb-admin-global-nav'); global.setAttribute('aria-label', 'Admin tasks');
+  const navStatus = make('p', 'Verifying navigation access…'); navStatus.setAttribute('role', 'status');
+  global.append(navStatus); sidebar.append(global);
+  function renderNavigation(role) {
+    global.replaceChildren();
+    const groups = navigationForRole(role);
+    if (!groups.length) { global.append(make('p', 'Sign in with a verified administrator session to view navigation.')); return; }
+    for (const group of groups) {
+      const section = make('div', undefined, 'hb-admin-nav-group');
+      section.append(make('small', group.label));
+      for (const item of group.items) section.append(link(item.label, item.href));
+      global.append(section);
+    }
+    current();
   }
-  sidebar.querySelectorAll('details[data-nav-group="external"], .os-status').forEach(node => node.remove());
   const backdrop = button('', 'Close navigation'); backdrop.className = 'hb-admin-nav-backdrop'; backdrop.hidden = true;
   document.body.append(backdrop);
   const mobile = matchMedia('(max-width: 800px)');
@@ -112,7 +112,6 @@ function mount() {
   if (!operations) bindWorkspace(sidebar);
   function current() {
     for (const node of global.querySelectorAll('a')) { const url = new URL(node.href); if (operations && url.hash === (location.hash || '#overview')) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current'); }
-    for (const node of workspaceNav.querySelectorAll('a')) { if (node.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '')) node.setAttribute('aria-current', 'page'); }
   }
   window.addEventListener('hashchange', () => { current(); if (operations) window.scrollTo({top: 0, behavior: 'instant'}); }); current();
   fetch('/api/admin/security/session', {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {accept: 'application/json'}, signal: AbortSignal.timeout(15000)})
@@ -121,10 +120,10 @@ function mount() {
       requireSession(session);
       sessionState.textContent = session.email + ' · ' + session.role + (session.expiresAt ? ' · expires ' + new Date(session.expiresAt).toLocaleString() : '');
       accountLabel.textContent = '● Account'; account.dataset.verified = 'true'; root.dataset.adminRole = session.role;
-      workspaceNav.hidden = session.role !== 'Owner';
-      if (session.expiresAt) setTimeout(() => { account.dataset.verified = 'false'; accountLabel.textContent = '○ Account'; sessionState.textContent = 'Session expired. Sign in again to continue.'; workspaceNav.hidden = true; }, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
-      for (const node of global.querySelectorAll('a')) { const hash = new URL(node.href).hash; if (session.role === 'Viewer' && !['#overview', '#releases'].includes(hash) || session.role === 'Operator' && ['#assets', '#products', '#content', '#connections'].includes(hash)) node.hidden = true; }
-    }).catch(() => { sessionState.textContent = 'Session unverified. Private requests remain protected by the server.'; accountLabel.textContent = '○ Account'; workspaceNav.hidden = true; });
+      renderNavigation(session.role);
+      if (session.expiresAt) setTimeout(() => { account.dataset.verified = 'false'; accountLabel.textContent = '○ Account'; sessionState.textContent = 'Session expired. Sign in again to continue.'; renderNavigation(null); }, Math.max(0, Date.parse(session.expiresAt) - Date.now()));
+
+    }).catch(() => { sessionState.textContent = 'Session unverified. Private requests remain protected by the server.'; accountLabel.textContent = '○ Account'; renderNavigation(null); });
   queueMicrotask(() => window.dispatchEvent(new CustomEvent('hb-admin-brand', {detail: {brand}})));
 }
 function bindWorkspace(sidebar) {
