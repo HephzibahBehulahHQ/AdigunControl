@@ -32,7 +32,7 @@ function fixture(change=()=>{}) {
     assert.ok(match,'Unexpected provider request');name=match[1];kind=match[2];
     if(kind==='settings')result=settings(name);
     else if(kind==='deployments')result={deployments:[{id:hidden,versions:[{version_id:versionId,percentage:100}]}]};
-    else {assert.equal(match[3],versionId);kind='version';result={id:versionId,resources:{assets:{config:{run_worker_first:true}},script_runtime:{migration_tag:name==='adigun-control'?config.migrations[0].tag:config.migrations.at(-1).tag}},metadata:{author_email:hidden}};}
+    else {assert.equal(match[3],versionId);kind='version';result={id:versionId,resources:{bindings:[{name:'Sandbox',class_name:'Sandbox',type:'durable_object_namespace',namespace_id:ids[name==='adigun-control'?'production':'preview']}],assets:{config:{run_worker_first:true}},script_runtime:{migration_tag:name==='adigun-control'?config.migrations[0].tag:config.migrations.at(-1).tag,containers:[{name:name==='adigun-control'?'adigun-control-production-sandbox':'adigun-control-preview-sandbox',class_name:'Sandbox',images:{sandbox:hidden}}]}},metadata:{author_email:hidden}};}
    }
    const override=change(result,kind,name,url);
    if(override instanceof Response)return override;
@@ -51,7 +51,7 @@ test('fixed GET-only preflight confirms active preview resources and retains exp
  const f=fixture();const result=await inspectAdminDeployment({config,token:hidden,fetcher:f.fetcher});
  assert.equal(f.calls.length,12);assert.equal(result.readOnly,true);
  const [preview,production]=result.workers;
- assert.equal(preview.sourceProfileCompatible,true);assert.equal(preview.assetRouting,'matches');assert.equal(preview.activeVersionMetadata,'confirmed');assert.equal(preview.sourceAssetAccessGuard,'enabled');assert.equal(preview.migrationTag,'matches');
+ assert.equal(preview.sourceProfileCompatible,true);assert.equal(preview.activeContainerMetadataReusable,true);assert.equal(preview.assetRouting,'matches');assert.equal(preview.activeVersionMetadata,'confirmed');assert.equal(preview.sourceAssetAccessGuard,'enabled');assert.equal(preview.migrationTag,'matches');
  assert.deepEqual(preview.containerApplication,{sourceName:'matches',workerDerivedNameMatches:true,namespace:'matches',schedulingPolicy:'matches',identityPresent:true,identityMatchesNamespace:'matches'});
  assert.equal(production.sourceProfileCompatible,false);assert.equal(production.migrationTag,'different');
  assert.ok(production.bindingShape.missingFromLive.includes('ADMIN_APPROVALS'));assert.equal(result.sandboxIsolation,'distinct existing namespaces');assert.ok(result.workers.every(worker=>worker.publicationReady===false));redacted(result);
@@ -107,4 +107,29 @@ test('target proposals preserve separate profiles without converting absent asse
  assert.equal(result.comparisonMode,'target proposals');assert.equal(f.calls.length,12);
  for(const worker of result.workers){assert.equal(worker.bindingProfileCompatible,true);assert.equal(worker.migrationTag,'matches');assert.equal(worker.assetRouting,'not confirmed');assert.equal(worker.sourceProfileCompatible,false);assert.equal(worker.publicationReady,false);}
  redacted(result);
+});
+
+test('proposed Container reuse is confirmed only for exact active metadata and observed namespace',async()=>{
+ const f=fixture();const result=await inspectAdminDeployment({config,token:hidden,fetcher:f.fetcher,proposedProfiles:true});
+ for(const worker of result.workers){assert.equal(worker.activeContainerMetadataReusable,true);assert.equal(worker.activeContainerMetadataReuseReason,'matching-active-metadata');assert.equal(worker.publicationReady,false);}
+ redacted(result);
+});
+test('missing, malformed or changed active Container references never become reusable',async()=>{
+ const changes=[
+  body=>{delete body.resources.script_runtime.containers;},
+  body=>{body.resources.script_runtime.containers=[];},
+  body=>{body.resources.script_runtime.containers.push(structuredClone(body.resources.script_runtime.containers[0]));},
+  body=>{body.resources.script_runtime.containers[0].name='unreviewed-app';},
+  body=>{body.resources.script_runtime.containers[0].class_name='UnrelatedClass';},
+  body=>{delete body.resources.script_runtime.containers[0].images;},
+  body=>{body.resources.script_runtime.containers[0].images={other:hidden};},
+  body=>{body.resources.script_runtime.containers[0].images.sandbox='';},
+  body=>{body.resources.script_runtime.containers[0].images.sandbox='untrusted reference';},
+  body=>{body.resources.script_runtime.containers[0].images.sandbox=hidden.repeat(200);},
+  body=>{body.resources.bindings[0].namespace_id='9'.repeat(32);},
+  body=>{body.resources.bindings[0].script_name='another-worker';},
+  body=>{delete body.resources.bindings;},
+  body=>{body.resources.bindings.push(structuredClone(body.resources.bindings[0]));}
+ ];
+ for(const change of changes){const f=fixture((body,kind)=>{if(kind==='version')change(body);});const result=await inspectAdminDeployment({config,token:hidden,fetcher:f.fetcher,proposedProfiles:true});for(const worker of result.workers){assert.equal(worker.activeContainerMetadataReusable,false);assert.equal(worker.sourceProfileCompatible,false);assert.equal(worker.publicationReady,false);}redacted(result);}
 });
