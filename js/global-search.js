@@ -7,7 +7,7 @@
   const MAX_RESULTS = 7;
   const privateWorkspace = document.documentElement.dataset.hbAdminShell === 'true';
   const PAGES = privateWorkspace ? [
-    {path:'/_hb/operations/index.html',title:'Operations'},
+    {path:'/',title:'Operations'},
     {path:'/admin/',title:'Command Room'},
     {path:'/admin/tools/',title:'Tool Lab'},
     {path:'/admin/cyber-os/',title:'Cyber OS'}
