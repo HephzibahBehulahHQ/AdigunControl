@@ -55,11 +55,25 @@ export async function verifySyntheticCleanupVisibility(management){
  requireGate(Array.isArray(rows)&&rows.length===1&&rows[0].cleanup_visible===true,'SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED');
 }
 export const PROVIDER_TRANSACTION_MODE_SQL="select pg_catalog.current_setting('transaction_read_only')='on' as transaction_read_only,pg_catalog.current_setting('default_transaction_read_only')='on' as default_transaction_read_only,pg_catalog.pg_is_in_recovery() as in_recovery";
+const readonlyMarker="exists(select 1 from pg_catalog.unnest(setting.setconfig) configured(value) where configured.value in ('default_transaction_read_only=on','default_transaction_read_only=true','default_transaction_read_only=1'))";
+export const PROVIDER_READONLY_CAUSE_SQL="select pg_catalog.ceil(pg_catalog.pg_database_size(pg_catalog.current_database())/1048576.0)::bigint as database_size_mib,(select source from pg_catalog.pg_settings where name='default_transaction_read_only') as setting_source,"+
+ "exists(select 1 from pg_catalog.pg_db_role_setting setting where setting.setdatabase=(select oid from pg_catalog.pg_database where datname=pg_catalog.current_database()) and setting.setrole=0 and "+readonlyMarker+") as database_readonly_setting,"+
+ "exists(select 1 from pg_catalog.pg_db_role_setting setting where setting.setdatabase=0 and setting.setrole=(select oid from pg_catalog.pg_roles where rolname=current_user) and "+readonlyMarker+") as role_readonly_setting,"+
+ "exists(select 1 from pg_catalog.pg_db_role_setting setting where setting.setdatabase=(select oid from pg_catalog.pg_database where datname=pg_catalog.current_database()) and setting.setrole=(select oid from pg_catalog.pg_roles where rolname=current_user) and "+readonlyMarker+") as database_role_readonly_setting";
+export async function readOnlyCauseMetadata(management){
+ const result={providerReadOnlyCauseObserved:false,providerDatabaseSizeMiB:null,providerReadOnlySettingSource:'unknown',providerDatabaseReadOnlySetting:null,providerRoleReadOnlySetting:null,providerDatabaseRoleReadOnlySetting:null};
+ try{
+  const rows=await management('/database/query',{method:'POST',body:{query:PROVIDER_READONLY_CAUSE_SQL,read_only:false,disable_statement_timeout:false}});if(!Array.isArray(rows)||rows.length!==1||!rows[0]||typeof rows[0]!=='object')return result;const row=rows[0];result.providerReadOnlyCauseObserved=true;
+  const size=typeof row.database_size_mib==='string'&&/^\d{1,12}$/.test(row.database_size_mib)?Number(row.database_size_mib):row.database_size_mib;if(Number.isSafeInteger(size)&&size>=0&&size<=1e9)result.providerDatabaseSizeMiB=size;
+  const sources=['default','dynamic default','environment variable','configuration file','command line','global','database','user','database user','client','override','interactive','test','session'];if(sources.includes(row.setting_source))result.providerReadOnlySettingSource=row.setting_source;
+  for(const [field,key]of [['providerDatabaseReadOnlySetting','database_readonly_setting'],['providerRoleReadOnlySetting','role_readonly_setting'],['providerDatabaseRoleReadOnlySetting','database_role_readonly_setting']])if(typeof row[key]==='boolean')result[field]=row[key];return result;
+ }catch{return result;}
+}
 export async function verifyProviderTransactionMode(management){
  const rows=await management('/database/query',{method:'POST',body:{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false}});
  requireGate(Array.isArray(rows)&&rows.length===1&&['transaction_read_only','default_transaction_read_only','in_recovery'].every(key=>typeof rows[0][key]==='boolean'),'PROVIDER_TRANSACTION_MODE_UNCONFIRMED');
  const mode={providerTransactionReadOnly:rows[0].transaction_read_only,providerDefaultReadOnly:rows[0].default_transaction_read_only,providerInRecovery:rows[0].in_recovery};
- if(Object.values(mode).some(Boolean)){const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
+ if(Object.values(mode).some(Boolean)){Object.assign(mode,await readOnlyCauseMetadata(management));const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
 }
 async function capture({token,fetcher,directory}){
  const evidence={};await fs.mkdir(directory,{mode:0o700});

@@ -6,7 +6,7 @@ import path from 'node:path';
 import {ACCOUNT_PROVIDER_INVENTORY_SQL,ACCOUNT_MIGRATION_HISTORY_SQL,ACCOUNT_MIGRATION_TARGET_SQL,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL} from './admin-account-provider-readiness.mjs';
 import {SYNTHETIC_CLEANUP_VISIBILITY_SQL} from './admin-provider-hosted-acceptance.mjs';
 import {installerGate,installationTransaction,VENDOR_HISTORY_FINGERPRINT_SQL} from './admin-provider-install-sql.mjs';
-import {installerClients,executeProviderInstaller,boundedProviderDiagnostic,verifyProviderTransactionMode,PROVIDER_TRANSACTION_MODE_SQL} from './admin-provider-installer.mjs';
+import {installerClients,executeProviderInstaller,boundedProviderDiagnostic,verifyProviderTransactionMode,PROVIDER_TRANSACTION_MODE_SQL,readOnlyCauseMetadata,PROVIDER_READONLY_CAUSE_SQL} from './admin-provider-installer.mjs';
 const ready={readOnly:true,credentialAvailable:true,functionMetadataObserved:true,functionAuthSettingKnown:true,functionImportMapSettingKnown:true,functionSourceIdentityObserved:true,offlinePackageCompatible:true,schemaMetadataObserved:true,nativeMembershipTablesObserved:true,nativeSessionGuardsObserved:true,nativeCloudPolicyMarkersObserved:true,adapterRpcInventoryAbsent:true,productAuditColumnsAbsent:true,legacyAuditTableObserved:true,migrationHistoryPresent:true,migrationHistoryShapeCompatible:true,migrationTargetVersionChecked:true,simulatorBaselineHistoryChecked:true,simulatorBaselineUntracked:true,adapterRpcInventoryPartial:false,productAuditColumnsPartial:false,migrationTargetVersionPresent:false,simulatorBaselineHistoryPartial:false,simulatorBaselineVersionsPresent:false,simulatorBaselineNameMismatch:false};
 test('installer accepts only verified first install with explicitly preserved manual baseline',()=>{
  installerGate(ready);
@@ -73,9 +73,18 @@ test('provider diagnostic emits only fixed HTTP, SQLSTATE and classifiers, never
 
 test('transaction-mode preflight exposes only booleans and stops before writes for readonly/default/recovery',async()=>{
  for(const field of ['transaction_read_only','default_transaction_read_only','in_recovery']){
-  let calls=0;await assert.rejects(verifyProviderTransactionMode(async(endpoint,options)=>{calls++;assert.equal(endpoint,'/database/query');assert.deepEqual(options.body,{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false});return [{transaction_read_only:false,default_transaction_read_only:false,in_recovery:false,[field]:true}];}),error=>error.safeProviderInstallCode==='PROVIDER_READ_ONLY_OR_RECOVERY'&&Object.values(error.providerMode).some(Boolean));assert.equal(calls,1);
+  let calls=0;await assert.rejects(verifyProviderTransactionMode(async(endpoint,options)=>{calls++;assert.equal(endpoint,'/database/query');if(options.body.query===PROVIDER_READONLY_CAUSE_SQL)return [{database_size_mib:512,setting_source:'database',database_readonly_setting:true,role_readonly_setting:false,database_role_readonly_setting:false}];assert.deepEqual(options.body,{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false});return [{transaction_read_only:false,default_transaction_read_only:false,in_recovery:false,[field]:true}];}),error=>error.safeProviderInstallCode==='PROVIDER_READ_ONLY_OR_RECOVERY'&&Object.values(error.providerMode).some(Boolean));assert.equal(calls,2);
  }
  assert.deepEqual(await verifyProviderTransactionMode(async()=>[{transaction_read_only:false,default_transaction_read_only:false,in_recovery:false}]),{providerTransactionReadOnly:false,providerDefaultReadOnly:false,providerInRecovery:false});
  await assert.rejects(verifyProviderTransactionMode(async()=>[{}]),/PROVIDER_TRANSACTION_MODE_UNCONFIRMED/);
  assert.doesNotMatch(PROVIDER_TRANSACTION_MODE_SQL,/set |begin|alter|update|insert|delete/i);
+});
+
+test('readonly cause metadata exposes rounded MiB and fixed source/boolean markers only, unknown stays unknown',async()=>{
+ const observed=await readOnlyCauseMetadata(async(endpoint,options)=>{assert.equal(endpoint,'/database/query');assert.deepEqual(options.body,{query:PROVIDER_READONLY_CAUSE_SQL,read_only:false,disable_statement_timeout:false});return [{database_size_mib:'512',setting_source:'database',database_readonly_setting:true,role_readonly_setting:false,database_role_readonly_setting:false,private_owner_name:'DO_NOT_PRINT'}];});
+ assert.equal(observed.providerDatabaseSizeMiB,512);assert.equal(observed.providerReadOnlySettingSource,'database');assert.equal(observed.providerDatabaseReadOnlySetting,true);assert.doesNotMatch(JSON.stringify(observed),/DO_NOT_PRINT/);
+ const missing=await readOnlyCauseMetadata(async()=>[{setting_source:'PRIVATE_UNKNOWN_SOURCE'}]);assert.equal(missing.providerDatabaseSizeMiB,null);assert.equal(missing.providerReadOnlySettingSource,'unknown');assert.equal(missing.providerRoleReadOnlySetting,null);
+ const failed=await readOnlyCauseMetadata(async()=>{throw Error('private failure');});assert.equal(failed.providerReadOnlyCauseObserved,false);
+ let calls=0;await assert.rejects(verifyProviderTransactionMode(async()=>{calls++;if(calls===1)return [{transaction_read_only:true,default_transaction_read_only:true,in_recovery:false}];throw Error('private failure');}),error=>error.providerMode.providerTransactionReadOnly===true&&error.providerMode.providerReadOnlyCauseObserved===false);assert.equal(calls,2);
+ assert.doesNotMatch(PROVIDER_READONLY_CAUSE_SQL,/set |alter |delete |update |insert |sourcefile|rolname as|datname as/i);
 });
