@@ -1,5 +1,7 @@
 (()=>{"use strict";
 const H=window.CYBER_HUB||{};
+const lifetime=new AbortController();
+window.addEventListener("pagehide",()=>lifetime.abort(),{once:true});
 const sources=[
  ["mitre","data/generated/mitre-enterprise.json","external"],
  ["cybersecurityTools","data/generated/cybersecurity-tools.json","cybersecurityTools"],
@@ -19,10 +21,11 @@ function merge(key,records){
 }
 window.CYBER_CATALOGS_READY=(async()=>{
  for(const [name,url,key] of sources){
-  try{const r=await fetch(url,{cache:"no-store"});if(r.ok){const p=await r.json();merge(key,p.records)}}catch(e){}
+  if(lifetime.signal.aborted)break;
+  try{const r=await fetch(url,{cache:"no-store",signal:lifetime.signal});if(r.ok){const p=await r.json();merge(key,p.records)}}catch(e){}
  }
  window.CYBER_HUB=H;
- document.dispatchEvent(new CustomEvent("cyber:catalogs-loaded"));
+ if(!lifetime.signal.aborted)document.dispatchEvent(new CustomEvent("cyber:catalogs-loaded"));
  return H;
 })();
 })();

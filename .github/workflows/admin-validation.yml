@@ -4,7 +4,7 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.approval_rehear
 on:
   pull_request:
   push:
-    branches: [main, 'codex/**']
+    branches: [main, 'codex/adiguncontrol-release-evidence']
   workflow_dispatch:
     inputs:
       approval_rehearsal:
@@ -14,6 +14,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: admin-validation-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:

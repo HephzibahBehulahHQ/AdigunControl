@@ -5,7 +5,13 @@
   const INPUT_ID = 'globalResourceSearch';
   const MIN_CHARS = 2;
   const MAX_RESULTS = 7;
-  const PAGES = [
+  const privateWorkspace = document.documentElement.dataset.hbAdminShell === 'true';
+  const PAGES = privateWorkspace ? [
+    {path:'/_hb/operations/index.html',title:'Operations'},
+    {path:'/admin/',title:'Command Room'},
+    {path:'/admin/tools/',title:'Tool Lab'},
+    {path:'/admin/cyber-os/',title:'Cyber OS'}
+  ] : [
     {path:'./',title:'Home'},
     {path:'about.html',title:'About'},
     {path:'contact.html',title:'Contact'},
@@ -43,7 +49,7 @@
 
   async function loadPage(page){
     try{
-      const response=await fetch(page.path,{cache:'no-store',credentials:'same-origin'});
+      const response=await fetch(page.path,{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(8000)});
       if(!response.ok)return[];
       return extract(new DOMParser().parseFromString(await response.text(),'text/html'),page);
     }catch{return[];}
@@ -239,8 +245,8 @@
       if(!wrapper.contains(event.target))close();
     });
 
-    if('requestIdleCallback' in window)window.requestIdleCallback(buildIndex,{timeout:2500});
-    else setTimeout(buildIndex,700);
+    if(!privateWorkspace&&'requestIdleCallback' in window)window.requestIdleCallback(buildIndex,{timeout:2500});
+    else if(!privateWorkspace)setTimeout(buildIndex,700);
   }
 
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});

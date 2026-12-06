@@ -1,3 +1,4 @@
+import {adminProducts} from './admin-products.mjs';
 import {adminRepositories} from './admin-repositories.mjs';
 import {publicAuth} from './public-auth.mjs';
 import {publicServiceWorker} from './public-sw.mjs';
@@ -64,6 +65,7 @@ export function resolveRoute(url){
   if(!privateHost&&path==='/_hb/release.json')return {kind:'status',privateHost:false};
   if(path==='/api/cyber/chat')return {kind:'cyber-ai',privateHost};
   if(privateHost&&['/and','/and/'].includes(path))return {kind:'app',privateHost:true,app:'admin',prefix:'',base:'/',path:'/admin.html'};
+  if(privateHost&&path==='/api/admin/products')return {kind:'admin-products',privateHost:true};
   if(privateHost&&path==='/api/admin/repositories')return {kind:'admin-repositories',privateHost:true};
   if(privateHost&&path==='/api/admin/releases')return {kind:'admin-releases',privateHost:true};
   if(privateHost&&path==='/api/admin/incidents')return {kind:'admin-incidents',privateHost:true};
@@ -112,6 +114,7 @@ export function createPlatform({legacy,verifyAdmin,cyberAI,accountAdmin,memberAu
       const verified=await verifyAdmin(request,env);
       if(verified.ok&&!permitsPrivateRoute(verified.identity?.role??'Owner',request,route,url.pathname))return reply(403,'This role cannot access the requested operation');
       if(verified.ok&&!['GET','HEAD','OPTIONS'].includes(request.method)&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return reply(403,'Same-origin administrator request required');
+      if(verified.ok&&route.kind==='admin-products')return adminProducts(request,env,verified);
       if(verified.ok&&route.kind==='admin-repositories')return adminRepositories(request,env,verified);
       if(verified.ok&&route.kind==='admin-releases')return adminReleases(request,env,verified);
       if(verified.ok&&route.kind==='admin-incidents')return adminIncidents(request,env,verified);

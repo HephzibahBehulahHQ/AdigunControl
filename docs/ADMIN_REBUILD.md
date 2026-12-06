@@ -8,11 +8,11 @@ A shared private shell now spans the root Operations application, Command Room, 
 
 The visual language uses the existing HB cyan/gold palette, instrument borders and restrained motion. No stock images, generated product screens, generic videos or fictional security activity were introduced. Existing contextual product/media workspaces remain available, with no background video required to operate administration.
 
-The root Operations application uses its existing authenticated APIs for accounts, account-operation audit, release evidence, Access denials when configured, passive surface/security reports and GitHub repository inventory. New assets/reconnaissance, products/repositories, connections/coverage and content-review views expose those actual contracts. Unavailable, unconfigured and unclassified states are explicit. A repository inventory is not a launched-product or deployment-health inventory. The current endpoint supplies no verified brand mapping; brand scope is shown without silently guessing which repositories belong to it.
+The root Operations application uses its existing authenticated APIs for accounts, account-operation audit, release evidence, Access denials when configured, passive surface/security reports and GitHub repository inventory. New assets/reconnaissance, products/repositories, connections/coverage and content-review views expose those actual contracts. Unavailable, unconfigured and unclassified states are explicit. A repository inventory is not a launched-product or deployment-health inventory. An Owner-only, rate-limited read-only product endpoint observes the fixed canonical public catalogue with bounded body size, strict schema/address checks and no forwarded credentials. Five-brand controls filter those actual declarations. The separate GitHub repository endpoint supplies no verified brand mapping, so repositories remain unclassified rather than being guessed from their names. Product and repository failures are independent.
 
-The implicit sample-Owner/data mode is removed. Sessions are verified before loading private evidence. Session expiry clears evidence; role-restricted views and sources remain restricted. Existing confirmation text, audit reason, request identity and preview-specific rerun approvals are preserved. No new automatic action, rule change or deployment executor was added.
+The implicit sample-Owner/data mode is removed. Sessions are verified before loading private evidence. Session expiry clears evidence; role-restricted views and sources remain restricted. Existing confirmation text, audit reason, request identity and preview-specific rerun approvals are preserved. No new administrative write, automatic action, rule change or deployment executor was added.
 
-Legacy tools retain IDs, data, original calculators and hash destinations. Mega Tools now distinguishes browser tools, workbenches, simulators and reference-only entries; an unimplemented calculator no longer presents a dummy Calculate form. Actual Power and engineering formula/subnet calculations are covered in checks. Missing optional legacy status/recon controls no longer cause page startup exceptions. The asset build's entry-reference check now uses actual regex word boundaries rather than backspace characters.
+Legacy tools retain IDs, data, original calculators and hash destinations. Mega Tools now distinguishes browser tools, workbenches, simulators and reference-only entries; an unimplemented calculator no longer presents a dummy Calculate form. Actual Power and engineering formula/subnet calculations are covered in checks. Missing optional legacy status/recon controls no longer cause page startup exceptions. Private search indexes actual admin entry pages on demand, and the Cyber OS catalogue loader stops issuing background reads when its page is left. The asset build's entry-reference check now uses actual regex word boundaries rather than backspace characters.
 
 ## Inventory retained
 
@@ -21,7 +21,7 @@ Legacy tools retain IDs, data, original calculators and hash destinations. Mega 
 - Tool Lab: workbench, projects, formulas, electronics references, Mega Tools, knowledge library, terminal and existing assistant destinations.
 - Cyber OS: all 33 existing section destinations remain, including networking/tools academies, ports/commands, frameworks, OSINT/recon, evidence, SOC simulation, games, calculators, glossary, graph and learning paths.
 
-The old routes/hashes remain compatible. No retired engineering site is restored. Content is not moved into public product repositories in this change. CyberSpace/MachineLearning/Oscilloscope are possible destinations for separately reviewed learning material; their existing code and coming-soon status are preserved. New advanced AI implementation remains paused.
+The old routes/hashes remain compatible, including the account/security shortcuts and moved formula/ebook destinations. The Command Room map now wires only actual operational destinations and opens internal leaves in the same page flow; the duplicate personal biography is removed. No retired engineering site is restored. Content is not moved into public product repositories in this change. CyberSpace/MachineLearning/Oscilloscope are possible destinations for separately reviewed learning material; their existing code and coming-soon status are preserved. New advanced AI implementation remains paused.
 
 ## Access and source boundaries
 
@@ -42,6 +42,8 @@ The protection views report connected evidence; they do not supply a WAF, full S
 Final run results and source commit belong in the PR and private handoff; do not infer production health from these checks.
 
 ## Publication boundary
+
+PRs and main retain full validation; duplicate codex branch-push validation is removed except for the existing approval-rehearsal branch, and only superseded PR runs auto-cancel. All validation jobs, steps and permissions remain identical.
 
 The existing repository workflow validates and builds; it is not itself a production publisher. Keep production and preview separate. Before publishing, verify the actual serving Worker, active build identity, Access policies and current bindings/vars/secret names through authorized read-only inspection. Preserve all existing configuration values and routes; an unrouted generated file is not proof of live configuration parity. Do not attach domains, change DNS, expose workers.dev/version previews, or invent a second deployment writer.
 

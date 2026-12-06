@@ -38,7 +38,8 @@ function mount() {
     if (notify) window.dispatchEvent(new CustomEvent('hb-admin-brand', {detail: {brand}}));
   }
   for (const [icon, name] of brands) {
-    const control = button(icon + ' ' + name); control.dataset.brand = name;
+    const control = button('', icon + ' ' + name); control.dataset.brand = name;
+    const symbol = make('span', icon); symbol.setAttribute('aria-hidden', 'true'); control.append(symbol, make('span', name, 'hb-admin-brand-name'));
     control.onclick = () => {
       const next = brand === name ? 'all' : name;
       if (!operations) { location.assign('/' + (next === 'all' ? '' : '?brand=' + encodeURIComponent(next)) + '#products'); return; }
@@ -113,7 +114,7 @@ function mount() {
     for (const node of global.querySelectorAll('a')) { const url = new URL(node.href); if (operations && url.hash === (location.hash || '#overview')) node.setAttribute('aria-current', 'page'); else node.removeAttribute('aria-current'); }
     for (const node of workspaceNav.querySelectorAll('a')) { if (node.pathname.replace(/\/$/, '') === location.pathname.replace(/\/$/, '')) node.setAttribute('aria-current', 'page'); }
   }
-  window.addEventListener('hashchange', current); current();
+  window.addEventListener('hashchange', () => { current(); if (operations) window.scrollTo({top: 0, behavior: 'instant'}); }); current();
   fetch('/api/admin/security/session', {credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: {accept: 'application/json'}, signal: AbortSignal.timeout(15000)})
     .then(async response => { if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw Error(); return response.json(); })
     .then(({session}) => {
@@ -133,11 +134,15 @@ function bindWorkspace(sidebar) {
   if (!home) return;
   function sync() {
     let id = location.hash.slice(1); try { id = decodeURIComponent(id); } catch {}
+    if (id === 'users-signins') { location.replace('/#users'); return; }
+    if (id === 'security-releases') { location.replace('/#siem'); return; }
+    if (id === 'ebookVault' && !document.getElementById(id)) { location.replace('/admin/cyber-os/#ebookVault'); return; }
+    if (id === 'formulas' && location.pathname.includes('cyber-os')) { location.replace('/admin/tools/#formulas'); return; }
     const anchor = document.getElementById(id);
     const view = sections.find(section => section === anchor || section.contains(anchor)) || home;
     for (const section of sections) section.hidden = section !== view;
     for (const node of sidebar.querySelectorAll('a[href]')) { const url = new URL(node.href); if (url.pathname === location.pathname && url.hash === '#' + view.id) { node.setAttribute('aria-current', 'location'); const group = node.closest('details'); if (group) group.open = true; } else if (!node.closest('.hb-admin-global-nav')) node.removeAttribute('aria-current'); }
-    if (anchor && anchor !== view) anchor.scrollIntoView({block: 'start'});
+    if (anchor) anchor.scrollIntoView({block: 'start'}); else window.scrollTo({top: 0, behavior: 'instant'});
   }
   document.addEventListener('click', event => { const node = event.target.closest('a[href^="#"]'); if (node && node.hash) node.href = location.pathname + location.search + node.hash; }, true);
   window.addEventListener('hashchange', sync); sync();

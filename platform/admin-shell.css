@@ -33,3 +33,5 @@ body.hb-admin-redesign{margin:0;display:block;min-height:100vh;background:radial
  .hb-admin-utilities select,.hb-admin-utilities #environment,.hb-admin-utilities #hbLanguageControl select{width:100%;max-width:100%}
  .hb-admin-account summary{white-space:nowrap}
 }
+.hb-admin-brands button{display:inline-flex;align-items:center;justify-content:center;gap:4px}
+@media(max-width:420px){.hb-admin-brands button{flex:1;min-height:44px;font-size:16px}.hb-admin-brand-name{display:none}}
