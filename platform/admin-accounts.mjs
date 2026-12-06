@@ -16,7 +16,8 @@ export async function accountGateway(request,env,ctx,fetcher=fetch){
    target.hostname=isolatedHost;
   }else if(request.method==='POST')return json({error:'Account changes are disabled in preview'},405);
  }
- target.searchParams.set('resource',url.pathname.endsWith('/events')?'events':url.pathname.endsWith('/operations')?'operations':'users');if(url.searchParams.has('page'))target.searchParams.set('page',url.searchParams.get('page'));
+ target.searchParams.set('resource',url.pathname.endsWith('/connectors')?'connectors':url.pathname.endsWith('/sessions')?'sessions':url.pathname.endsWith('/events')?'events':url.pathname.endsWith('/operations')?'operations':'users');
+ for(const field of ['page','product','user_id'])if(url.searchParams.has(field))target.searchParams.set(field,url.searchParams.get(field));
  const headers={'cf-access-jwt-assertion':request.headers.get('cf-access-jwt-assertion')||'','content-type':'application/json'};
  try{const result=await fetcher(target,{method:request.method,headers,body:request.method==='POST'?request.body:undefined,redirect:'manual',signal:AbortSignal.timeout(18000),duplex:'half'});if(result.status>=300&&result.status<400)return json({error:'Account service returned an unexpected redirect'},502);return result;}catch{return json({error:'Account service is temporarily unavailable'},503);}
 }
