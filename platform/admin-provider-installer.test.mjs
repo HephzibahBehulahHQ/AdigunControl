@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {ACCOUNT_PROVIDER_INVENTORY_SQL,ACCOUNT_MIGRATION_HISTORY_SQL,ACCOUNT_MIGRATION_TARGET_SQL,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL} from './admin-account-provider-readiness.mjs';
+import {SYNTHETIC_CLEANUP_VISIBILITY_SQL} from './admin-provider-hosted-acceptance.mjs';
+import {installerGate,installationTransaction,VENDOR_HISTORY_FINGERPRINT_SQL} from './admin-provider-install-sql.mjs';
+import {installerClients,executeProviderInstaller} from './admin-provider-installer.mjs';
+const ready={readOnly:true,credentialAvailable:true,functionMetadataObserved:true,functionAuthSettingKnown:true,functionImportMapSettingKnown:true,functionSourceIdentityObserved:true,offlinePackageCompatible:true,schemaMetadataObserved:true,nativeMembershipTablesObserved:true,nativeSessionGuardsObserved:true,nativeCloudPolicyMarkersObserved:true,adapterRpcInventoryAbsent:true,productAuditColumnsAbsent:true,legacyAuditTableObserved:true,migrationHistoryPresent:true,migrationHistoryShapeCompatible:true,migrationTargetVersionChecked:true,simulatorBaselineHistoryChecked:true,simulatorBaselineUntracked:true,adapterRpcInventoryPartial:false,productAuditColumnsPartial:false,migrationTargetVersionPresent:false,simulatorBaselineHistoryPartial:false,simulatorBaselineVersionsPresent:false,simulatorBaselineNameMismatch:false};
+test('installer accepts only verified first install with explicitly preserved manual baseline',()=>{
+ installerGate(ready);
+ for(const field of Object.keys(ready)){assert.throws(()=>installerGate({...ready,[field]:!ready[field]}));}
+ assert.throws(()=>installerGate({...ready,error:'unavailable'}));assert.throws(()=>installationTransaction(Buffer.from('not canonical private source'),{}),/HASH_REJECTED/);
+ assert.doesNotMatch(VENDOR_HISTORY_FINGERPRINT_SQL,/statements/);
+});
+test('fixed provider client rejects secret mutations, other projects and unknown account endpoints',async()=>{
+ let called=false;const clients=installerClients({token:'synthetic-management-token',fetcher:async()=>{called=true;return Response.json({});}});
+ for(const path of ['/secrets','/api-keys/new','/functions/other','/database/migrations'])await assert.rejects(clients.management(path,{method:'POST',body:{}}));
+ for(const path of ['/auth/v1/admin/users/not-uuid','/rest/v1/private_other_product','https://evil.test'])await assert.rejects(clients.project(path,{key:'synthetic'}));assert.equal(called,false);
+});
+test('invalid release context rejects before provider or CLI actions',async()=>{
+ let called=false;await assert.rejects(executeProviderInstaller({ref:'refs/heads/work',fetcher:async()=>{called=true;},run:async()=>{called=true;}}),error=>error.installReceipt.error==='INSTALL_CONTEXT_REJECTED'&&error.installReceipt.providerWrites===false);assert.equal(called,false);
+});
+test('private provider errors are sanitized, while expected SQL error codes remain bounded',async()=>{
+ const hidden='PRIVATE_BODY_MUST_NOT_PRINT';const clients=installerClients({token:'synthetic',fetcher:async()=>new Response(JSON.stringify({code:'42501',message:hidden}),{status:403})});
+ await assert.rejects(clients.project('/rest/v1/rpc/hb_admin_simulator_revoke',{method:'POST',key:'synthetic',body:{}}),error=>error.providerCode==='42501'&&!error.message.includes(hidden));
+ await assert.rejects(clients.management('/functions/hb-admin-accounts'),error=>!error.message.includes(hidden));
+});
+test('source installer has no vendor-history mutation, real Owner test, keys generation, or automatic deployment retry',async()=>{
+ const sql=await readFile(new URL('./admin-provider-install-sql.mjs',import.meta.url),'utf8'),source=await readFile(new URL('./admin-provider-installer.mjs',import.meta.url),'utf8'),workflow=await readFile(new URL('../.github/workflows/admin-provider-install.yml',import.meta.url),'utf8');
+ assert.doesNotMatch(sql,/(?:insert into|update|delete from|create table)[^;]*supabase_migrations/i);assert.match(sql,/pg_advisory_xact_lock/);assert.match(sql,/lock_timeout/);
+ assert.match(source,/version==='2.67.1'/);assert.match(source,/--use-api/);assert.doesNotMatch(source,/secrets set|api-keys.*method:'POST'|wrangler deploy/);
+ assert.match(workflow,/environment: supabase/);assert.match(workflow,/public-provider-handoff\/recipient.json/);assert.doesNotMatch(workflow,/upload-artifact[\s\S]*path:.*private-provider-handoff/);
+});
+
+test('provider client handles successful empty-body cloud mutations and hard-delete cleanup',async()=>{
+ const clients=installerClients({token:'synthetic',fetcher:async()=>new Response(null,{status:204})});
+ assert.equal(await clients.project('/rest/v1/adigun_simulator_cloud_projects',{method:'POST',key:'synthetic',body:{}}),null);
+ assert.equal(await clients.project('/auth/v1/admin/users/00000000-0000-0000-0000-000000000022',{method:'DELETE',key:'synthetic'}),null);
+});
+
+test('actual release preflight rejects filtered generic cleanup visibility before any DDL, keys or Auth creation',async t=>{
+ const tempDirectory=await mkdtemp(path.join(tmpdir(),'provider-visibility-first-'));t.after(()=>rm(tempDirectory,{recursive:true,force:true}));const calls=[],sha='a'.repeat(40);
+ const fetcher=async(input,init)=>{
+  const url=new URL(input);calls.push({url,init});
+  if(url.hostname==='api.github.com')return Response.json({commit:{sha}});
+  if(init.method==='GET'&&url.pathname.endsWith('/functions/hb-admin-accounts'))return Response.json({id:'synthetic-function-id',slug:'hb-admin-accounts',name:'hb-admin-accounts',version:1,status:'ACTIVE',verify_jwt:false,import_map:false,ezbr_sha256:'b'.repeat(64)});
+  assert.equal(init.method,'POST');const body=JSON.parse(init.body);
+  if(url.pathname.endsWith('/database/query')){assert.deepEqual(body,{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:false,disable_statement_timeout:false});return Response.json([{cleanup_visible:false}]);}
+  assert.ok(url.pathname.endsWith('/database/query/read-only'));
+  if(body.query===ACCOUNT_PROVIDER_INVENTORY_SQL)return Response.json([{inventory:{tables:['product_accounts','verified_sessions','admin_operations'].map(label=>({label,present:true,rowLevelSecurity:true})),functions:['native_private_guard','native_public_guard','admin_capabilities','admin_account','admin_accounts','admin_sessions','admin_revoke'].map(label=>({label,present:!label.startsWith('admin_'),adminOnly:label.startsWith('admin_'),serviceRoleExecute:false,anonExecute:false,authenticatedExecute:false,definitionHash:label.startsWith('admin_')?null:'c'.repeat(32)})),auditColumns:['product_id','target_session_id','affected_sessions'].map(label=>({label,present:false})),policyMarkers:['cloud_projects','cloud_revisions'].map(label=>({label,present:true,restrictive:true,sessionGuardReferenced:true}))}}]);
+  if(body.query===ACCOUNT_MIGRATION_HISTORY_SQL)return Response.json([{history:{present:true,ordinaryTable:true,versionTextNotNull:true,statementsTextArray:true,nameText:true,versionPrimaryKey:true,unsupportedRequiredColumns:false}}]);
+  if(body.query===ACCOUNT_MIGRATION_TARGET_SQL)return Response.json([{target_version_present:false}]);
+  assert.equal(body.query,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL);return Response.json([{baseline:['cloud_storage','product_membership','verified_cloud_policy'].map(label=>({label,versionPresent:false,nameMatches:false,statementsRecorded:false}))}]);
+ };
+ await assert.rejects(executeProviderInstaller({token:'synthetic',githubToken:'synthetic',sha,ref:'refs/heads/main',repository:'HephzibahBehulahHQ/AdigunControl',confirmation:'INSTALL VERIFIED SIMULATOR SIGNOUT',rootDirectory:tempDirectory,tempDirectory,supabaseCli:path.join(tempDirectory,'unused-cli'),fetcher,run:async()=>assert.fail('CLI must not run')}),error=>error.installReceipt.error==='SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED'&&error.installReceipt.providerWrites===false&&error.installReceipt.migrationAttempted===false);
+ assert.equal(calls.some(({url})=>url.pathname.includes('/auth/')||url.pathname.endsWith('/api-keys')),false);
+ assert.ok(calls.filter(({url})=>url.pathname.endsWith('/database/query')).every(({init})=>JSON.parse(init.body).query===SYNTHETIC_CLEANUP_VISIBILITY_SQL));
+ assert.doesNotMatch(SYNTHETIC_CLEANUP_VISIBILITY_SQL,/\bfrom\s+(?:auth\.|public\.|adigun_simulator_private\.)/i);
+});

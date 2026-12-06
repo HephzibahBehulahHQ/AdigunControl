@@ -1,0 +1,62 @@
+name: Install verified Simulator signout on existing account provider
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type INSTALL VERIFIED SIMULATOR SIGNOUT; fixed reviewed private packet, fresh synthetic acceptance only
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: adigun-control-account-provider-install
+  cancel-in-progress: false
+jobs:
+  install:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'INSTALL VERIFIED SIMULATOR SIGNOUT'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: supabase
+    env:
+      ADMIN_PROVIDER_INSTALL_CONFIRMATION: ${{ inputs.confirmation }}
+      ADMIN_HANDOFF_CONFIRMATION: PREPARE PRIVATE PROVIDER PACKET
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate source and scoped installer contracts
+        run: node --test platform/*.test.mjs
+      - name: Verify actual first-install metadata before private handoff
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node platform/admin-provider-installer.mjs preflight
+      - name: Prepare this same job's private packet recipient
+        run: node platform/admin-provider-handoff-job.mjs init
+      - name: Publish only public recipient key and run context
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-install-recipient-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-provider-handoff/recipient.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Install exact reviewed free Supabase CLI privately
+        run: |
+          umask 077
+          if ! npm install --prefix "$RUNNER_TEMP/supabase-tools" --no-audit --no-fund --save-exact supabase@2.67.1 > "$RUNNER_TEMP/supabase-cli-install.log" 2>&1; then
+            echo 'Pinned provider tools could not be installed.'
+            exit 1
+          fi
+      - name: Receive exact private packet in this same job
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node platform/admin-provider-handoff-job.mjs await
+      - name: Apply exact scoped adapter, verify synthetic signout and preserve existing function auth
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMIN_SUPABASE_CLI: ${{ runner.temp }}/supabase-tools/node_modules/supabase/bin/supabase
+        run: node platform/admin-provider-installer.mjs release
