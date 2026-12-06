@@ -35,7 +35,24 @@ export const ACCOUNT_PROVIDER_INVENTORY_SQL=`with expected_tables(label,name) as
  'policyMarkers',(select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('label',expected.label,'present',actual.policyname is not null,'restrictive',coalesce(actual.permissive='RESTRICTIVE',false),'sessionGuardReferenced',coalesce(actual.qual like '%has_verified_session%' and actual.with_check like '%has_verified_session%',false)) order by expected.label)
   from expected_policies expected left join pg_catalog.pg_policies actual on actual.schemaname='public' and actual.tablename=expected.table_name and actual.policyname=expected.policy_name)
  ) as inventory`;
-const initial=()=>({readOnly:true,credentialAvailable:false,providerRequests:0,functionMetadataObserved:false,functionAuthSettingKnown:false,functionImportMapSettingKnown:false,functionSourceIdentityObserved:false,offlinePackageCompatible:false,schemaMetadataObserved:false,nativeMembershipTablesObserved:false,nativeSessionGuardsObserved:false,nativeCloudPolicyMarkersObserved:false,adapterRpcInventoryComplete:false,adapterPrivilegeBoundaryObserved:false,productAuditColumnsObserved:false,userRecordsRead:false,secretValuesRead:false,databaseWrites:false,functionsDeployed:false,rawMetadataPublished:false,privateEvidenceRetention:'Ephemeral private runner directory only; re-fetch before any later deployment.',providerApiContract:'Supabase Management API dedicated read-only SQL endpoint (Beta)',readyForMutation:false});
+// Migration framework metadata only. No stored statements/source text is selected.
+export const ACCOUNT_MIGRATION_HISTORY_SQL=`select pg_catalog.jsonb_build_object(
+ 'present',pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null,
+ 'ordinaryTable',exists(select 1 from pg_catalog.pg_class relation where relation.oid=pg_catalog.to_regclass('supabase_migrations.schema_migrations') and relation.relkind='r'),
+ 'versionTextNotNull',exists(select 1 from pg_catalog.pg_attribute column_info where column_info.attrelid=pg_catalog.to_regclass('supabase_migrations.schema_migrations') and column_info.attname='version' and column_info.atttypid=pg_catalog.to_regtype('text') and column_info.attnotnull and not column_info.attisdropped),
+ 'statementsTextArray',exists(select 1 from pg_catalog.pg_attribute column_info where column_info.attrelid=pg_catalog.to_regclass('supabase_migrations.schema_migrations') and column_info.attname='statements' and column_info.atttypid=pg_catalog.to_regtype('text[]') and not column_info.attisdropped),
+ 'nameText',exists(select 1 from pg_catalog.pg_attribute column_info where column_info.attrelid=pg_catalog.to_regclass('supabase_migrations.schema_migrations') and column_info.attname='name' and column_info.atttypid=pg_catalog.to_regtype('text') and not column_info.attisdropped),
+ 'versionPrimaryKey',exists(select 1 from pg_catalog.pg_constraint key_info join pg_catalog.pg_attribute column_info on column_info.attrelid=key_info.conrelid and column_info.attname='version' where key_info.conrelid=pg_catalog.to_regclass('supabase_migrations.schema_migrations') and key_info.contype='p' and key_info.conkey=array[column_info.attnum]),
+ 'unsupportedRequiredColumns',exists(select 1 from pg_catalog.pg_attribute column_info where column_info.attrelid=pg_catalog.to_regclass('supabase_migrations.schema_migrations') and column_info.attnum>0 and not column_info.attisdropped and column_info.attnotnull and not column_info.atthasdef and column_info.attgenerated='' and column_info.attidentity='' and column_info.attname not in ('version','statements','name'))
+ ) as history`;
+export const ACCOUNT_MIGRATION_TARGET_SQL="select exists(select 1 from supabase_migrations.schema_migrations where version='20261206180000') as target_version_present";
+export function summarizeMigrationHistory(history){
+ const fields=['present','ordinaryTable','versionTextNotNull','statementsTextArray','nameText','versionPrimaryKey','unsupportedRequiredColumns'];
+ if(!history||fields.some(field=>typeof history[field]!=='boolean'))throw Error('READ_ONLY_MIGRATION_HISTORY_UNCONFIRMED');
+ const shape=history.present&&history.ordinaryTable&&history.versionTextNotNull&&history.statementsTextArray&&history.nameText&&history.versionPrimaryKey&&!history.unsupportedRequiredColumns;
+ return {migrationHistoryMetadataObserved:true,migrationHistoryPresent:history.present,migrationHistoryShapeCompatible:shape};
+}
+const initial=()=>({readOnly:true,credentialAvailable:false,providerRequests:0,functionMetadataObserved:false,functionAuthSettingKnown:false,functionImportMapSettingKnown:false,functionSourceIdentityObserved:false,offlinePackageCompatible:false,schemaMetadataObserved:false,nativeMembershipTablesObserved:false,nativeSessionGuardsObserved:false,nativeCloudPolicyMarkersObserved:false,adapterRpcInventoryComplete:false,adapterRpcInventoryAbsent:false,adapterRpcInventoryPartial:false,adapterPrivilegeBoundaryObserved:false,productAuditColumnsObserved:false,productAuditColumnsAbsent:false,productAuditColumnsPartial:false,legacyAuditTableObserved:false,migrationHistoryMetadataObserved:false,migrationHistoryPresent:false,migrationHistoryShapeCompatible:false,migrationTargetVersionChecked:false,migrationTargetVersionPresent:false,userRecordsRead:false,secretValuesRead:false,databaseWrites:false,functionsDeployed:false,rawMetadataPublished:false,privateEvidenceRetention:'Ephemeral private runner directory only; re-fetch before any later deployment.',providerApiContract:'Supabase Management API dedicated read-only SQL endpoint (Beta)',readyForMutation:false});
 async function boundedJson(response){
  if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error('READ_ONLY_PROVIDER_METADATA_UNAVAILABLE');
  const reader=response.body?.getReader();if(!reader)throw Error('READ_ONLY_PROVIDER_METADATA_UNAVAILABLE');
@@ -54,7 +71,7 @@ export function summarizeAccountProviderInventory(inventory){
  const expectedAdmin=new Set(functionNames.filter(name=>name.startsWith('admin_')));
  if(inventory.functions.some(row=>row.adminOnly!==expectedAdmin.has(row.label)||row.present&&(typeof row.definitionHash!=='string'||!/^[a-f0-9]{32}$/.test(row.definitionHash))))throw Error('READ_ONLY_SCHEMA_RESPONSE_UNCONFIRMED');
  const functions=inventory.functions,admin=functions.filter(row=>row.adminOnly);
- return {schemaMetadataObserved:true,nativeMembershipTablesObserved:inventory.tables.filter(row=>row.label!=='admin_operations').every(row=>row.present&&row.rowLevelSecurity),nativeSessionGuardsObserved:functions.filter(row=>!row.adminOnly).every(row=>row.present),nativeCloudPolicyMarkersObserved:inventory.policyMarkers.every(row=>row.present&&row.restrictive&&row.sessionGuardReferenced),adapterRpcInventoryComplete:admin.every(row=>row.present),adapterPrivilegeBoundaryObserved:admin.every(row=>row.present&&row.serviceRoleExecute&&!row.anonExecute&&!row.authenticatedExecute),productAuditColumnsObserved:inventory.tables.find(row=>row.label==='admin_operations').rowLevelSecurity&&inventory.auditColumns.every(row=>row.present)};
+ return {schemaMetadataObserved:true,nativeMembershipTablesObserved:inventory.tables.filter(row=>row.label!=='admin_operations').every(row=>row.present&&row.rowLevelSecurity),nativeSessionGuardsObserved:functions.filter(row=>!row.adminOnly).every(row=>row.present),nativeCloudPolicyMarkersObserved:inventory.policyMarkers.every(row=>row.present&&row.restrictive&&row.sessionGuardReferenced),adapterRpcInventoryComplete:admin.every(row=>row.present),adapterRpcInventoryAbsent:admin.every(row=>!row.present),adapterRpcInventoryPartial:admin.some(row=>row.present)&&admin.some(row=>!row.present),adapterPrivilegeBoundaryObserved:admin.every(row=>row.present&&row.serviceRoleExecute&&!row.anonExecute&&!row.authenticatedExecute),productAuditColumnsObserved:inventory.tables.find(row=>row.label==='admin_operations').rowLevelSecurity&&inventory.auditColumns.every(row=>row.present),productAuditColumnsAbsent:inventory.auditColumns.every(row=>!row.present),productAuditColumnsPartial:inventory.auditColumns.some(row=>row.present)&&inventory.auditColumns.some(row=>!row.present),legacyAuditTableObserved:inventory.tables.find(row=>row.label==='admin_operations').present&&inventory.tables.find(row=>row.label==='admin_operations').rowLevelSecurity};
 }
 export async function inspectAccountProvider({token,projectRef=PROJECT,functionSlug=FUNCTION,fetcher=fetch,persistEvidence=async()=>{}}={}){
  const receipt=initial();
@@ -75,7 +92,19 @@ export async function inspectAccountProvider({token,projectRef=PROJECT,functionS
   const records=await boundedJson(await fetcher('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({query:ACCOUNT_PROVIDER_INVENTORY_SQL,disable_statement_timeout:false}),redirect:'error',signal:AbortSignal.timeout(30000)}));
   if(!Array.isArray(records)||records.length!==1)throw Error();
   const inventory=records[0]?.inventory;const summary=summarizeAccountProviderInventory(inventory);
-  await persistEvidence('schema-metadata.json',inventory);Object.assign(receipt,summary);return receipt;
+  await persistEvidence('schema-metadata.json',inventory);Object.assign(receipt,summary);
+  stage='MIGRATION_HISTORY_METADATA_UNAVAILABLE';receipt.providerRequests++;
+  const historyRecords=await boundedJson(await fetcher('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({query:ACCOUNT_MIGRATION_HISTORY_SQL,disable_statement_timeout:false}),redirect:'error',signal:AbortSignal.timeout(30000)}));
+  if(!Array.isArray(historyRecords)||historyRecords.length!==1)throw Error();
+  const history=historyRecords[0]?.history;Object.assign(receipt,summarizeMigrationHistory(history));await persistEvidence('migration-history-metadata.json',history);
+  if(receipt.migrationHistoryShapeCompatible){
+   stage='MIGRATION_TARGET_VERSION_UNAVAILABLE';receipt.providerRequests++;
+   const targetRecords=await boundedJson(await fetcher('https://api.supabase.com/v1/projects/'+PROJECT+'/database/query/read-only',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify({query:ACCOUNT_MIGRATION_TARGET_SQL,disable_statement_timeout:false}),redirect:'error',signal:AbortSignal.timeout(30000)}));
+   if(!Array.isArray(targetRecords)||targetRecords.length!==1||typeof targetRecords[0]?.target_version_present!=='boolean')throw Error();
+   receipt.migrationTargetVersionChecked=true;receipt.migrationTargetVersionPresent=targetRecords[0].target_version_present;
+   await persistEvidence('migration-target-metadata.json',{targetVersionPresent:receipt.migrationTargetVersionPresent});
+  }
+  return receipt;
  }catch{return {...receipt,error:stage};}
 }
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
