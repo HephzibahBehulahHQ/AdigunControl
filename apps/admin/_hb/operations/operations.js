@@ -1,4 +1,4 @@
-import {ADMIN_VIEWS, OWNER_VIEWS, OPERATOR_VIEWS, permittedView, incidentSummary, validationSummary, repositoryRecord, replaceQueue, safeEvidenceUrl, requireSession, readAdminJson} from './operations-model.js';
+import {ADMIN_VIEWS, OWNER_VIEWS, OPERATOR_VIEWS, permittedView, incidentSummary, validationSummary, repositoryRecord, catalogueProduct, filterCatalogueProducts, replaceQueue, safeEvidenceUrl, requireSession, readAdminJson} from './operations-model.js';
 
 const element = (id) => document.getElementById(id);
 const host = location.hostname;
@@ -9,7 +9,7 @@ const environment = host === adminHosts.Production ? 'Production' : 'Preview';
 const environmentSelect = element('environment');
 environmentSelect.value = environment;
 
-const data = {rows: [], activity: [], accounts: [], report: null, repositories: [], release: null, signedIn: false, page: 1, nextPage: null, sourceStates: {}};
+const data = {rows: [], activity: [], accounts: [], report: null, repositories: [], products: [], release: null, signedIn: false, page: 1, nextPage: null, sourceStates: {}};
 let selected = null;
 let brandScope = 'all';
 let refreshInProgress = false;
@@ -57,7 +57,7 @@ async function read(path, options = {}) {
 function expireSession() {
   requestGeneration++;
   data.signedIn = false;
-  data.rows = []; data.activity = []; data.accounts = []; data.report = null; data.release = null; data.incidents = null; data.repositories = [];
+  data.rows = []; data.activity = []; data.accounts = []; data.report = null; data.release = null; data.incidents = null; data.repositories = []; data.products = [];
   selected = null; pending = null;
   showAccess('Session expired');
   element('subtitle').textContent = 'Session expired. Sign in again to view private evidence.';
@@ -466,12 +466,33 @@ async function loadRepositories() {
   }
   renderView();
 }
+async function loadProducts() {
+  if (data.role !== 'Owner' || !data.signedIn) return;
+  data.sourceStates.products = {status: 'loading'};
+  try {
+    const catalogue = await read('/api/admin/products');
+    if (!Array.isArray(catalogue.products)) throw new Error('Invalid public catalogue evidence');
+    const products = catalogue.products.map(catalogueProduct);
+    if (products.some(product => !product)) throw new Error('Public catalogue contains an invalid product declaration');
+    data.products = products;
+    data.productCoverage = typeof catalogue.coverage === 'string' ? catalogue.coverage : 'Public catalogue declarations only; not live health or administration capability.';
+    data.productSource = safeEvidenceUrl(catalogue.source);
+    data.sourceStates.products = {status: 'ready', checkedAt: catalogue.observedAt};
+  } catch (error) {
+    data.products = [];
+    data.sourceStates.products = {status: 'error', message: error.message};
+  }
+  renderView();
+}
 async function navigate() {
   renderView();
   if (!data.signedIn) return;
   const view = permittedView(location.hash.slice(1), data.role);
   if (['assets', 'connections', 'siem'].includes(view) && data.role === 'Owner' && !data.sourceStates.security) await loadSecurityReport();
-  if (view === 'products' && !data.sourceStates.repositories) await loadRepositories();
+  if (view === 'products') await Promise.allSettled([
+    ...(!data.sourceStates.products ? [loadProducts()] : []),
+    ...(!data.sourceStates.repositories ? [loadRepositories()] : [])
+  ]);
 }
 async function refreshView(view) {
   if (!data.signedIn || refreshInProgress) return;
@@ -480,7 +501,7 @@ async function refreshView(view) {
     const tasks = ({users: () => [loadAccounts(data.page)], audit: () => [loadAudit()],
       releases: () => [loadRelease()], incidents: () => [loadIncidents()],
       siem: () => [loadIncidents(), loadAudit(), loadRelease(), ...(data.role === 'Owner' ? [loadSecurityReport()] : [])],
-      assets: () => [loadSecurityReport()], products: () => [loadRepositories()],
+      assets: () => [loadSecurityReport()], products: () => [loadProducts(), loadRepositories()],
       connections: () => [loadSecurityReport(), loadIncidents(), loadAudit(), loadRelease()],
       content: () => []})[view];
     await Promise.allSettled(tasks ? tasks() : []);
@@ -519,13 +540,37 @@ function renderAssets(detail) {
   detail.append(node('p', 'This is not a complete domain/Worker inventory. Route ownership, certificate expiry, DNS baselines and additional product checks require verified provider contracts before they can be shown. A missing header or version mismatch is a finding to investigate, not proof of compromise.'));
 }
 function renderProducts(detail) {
-  detail.append(node('p', 'Independent product repositories remain independent. Repository presence, public visibility and a build result do not establish that a product is launched or healthy.'));
-  detail.append(node('p', 'Brand scope: ' + (brandScope === 'all' ? 'All brands' : brandScope) + '. The current GitHub inventory endpoint supplies no verified brand mapping; repositories below remain unclassified and are not silently filtered by guessed names.'));
+  detail.append(node('h2', 'Published product declarations'));
+  detail.append(node('p', 'Brand scope: ' + (brandScope === 'all' ? 'All brands' : brandScope) + '. Product brands below come from the canonical public catalogue; no mapping is inferred from repository names.'));
+  if (data.sourceStates.products?.status !== 'ready') detail.append(node('p', sourceMessage('products', 'Public catalogue evidence not checked.')));
+  else {
+    detail.append(node('p', data.productCoverage));
+    const observed = data.sourceStates.products.checkedAt;
+    if (Number.isFinite(Date.parse(observed))) detail.append(node('p', 'Catalogue observed ' + new Date(observed).toLocaleString()));
+    if (data.productSource) { const source = node('a', 'Open canonical catalogue JSON'); source.href = data.productSource; detail.append(source); }
+    const label = node('label', 'Find a product'); const input = node('input'); input.type = 'search'; input.placeholder = 'Product name or public description'; input.value = data.productSearch || ''; label.append(input);
+    const count = node('p'); const results = node('div'); results.className = 'product-catalogue-results';
+    const draw = () => {
+      data.productSearch = input.value;
+      const matches = filterCatalogueProducts(data.products, brandScope, input.value);
+      count.textContent = matches.length + ' matching product declarations of ' + data.products.length + ' returned by this catalogue.';
+      results.replaceChildren();
+      if (!matches.length) { results.append(node('p', 'No published declarations match this brand and search. This is not a list of planned or unlisted repositories.')); return; }
+      results.append(evidenceTable(['Product', 'Brand', 'Public description', 'Website'], matches.map(product => {
+        const link = node('a', 'Open ' + product.name); link.href = product.url;
+        return [product.name, product.division, product.description, link];
+      })));
+    };
+    input.addEventListener('input', draw); detail.append(label, count, results); draw();
+    detail.append(node('p', 'Publication in the catalogue is a declaration, not a live health check or proof of an administrative adapter. Each product keeps its independent repository and runtime.'));
+  }
+  detail.append(node('h2', 'GitHub repository inventory'), node('p', 'Separate inventory: visibility and repository presence do not establish launch status. The GitHub endpoint supplies no verified brand mapping; these repositories remain unclassified and are not filtered by the product brand controls.'));
   if (data.sourceStates.repositories?.status !== 'ready') { detail.append(node('p', sourceMessage('repositories', 'Repository inventory not checked.'))); return; }
   detail.append(node('p', data.repositoryCoverage));
-  const label = node('label', 'Find a repository'); const input = node('input'); input.type = 'search'; input.placeholder = 'Repository name'; label.append(input);
-  const results = node('div'); const count = node('p');
+  const label = node('label', 'Find a repository'); const input = node('input'); input.type = 'search'; input.placeholder = 'Repository name'; input.value = data.repositorySearch || ''; label.append(input);
+  const results = node('div'); results.className = 'repository-inventory-results'; const count = node('p');
   const draw = () => {
+    data.repositorySearch = input.value;
     const query = input.value.toLocaleLowerCase().trim();
     const matches = data.repositories.filter(repo => repo.name.toLocaleLowerCase().includes(query));
     count.textContent = matches.length + ' repositories returned in this credential’s inventory.';
@@ -537,7 +582,7 @@ function renderProducts(detail) {
     })));
   };
   input.addEventListener('input', draw); detail.append(label, count, results); draw();
-  detail.append(node('p', 'Product-specific release/account adapters are not connected by this inventory alone. No blanket “manage all products” controls are exposed.'));
+  detail.append(node('p', 'Product-specific release/account adapters are not connected by these lists alone. No blanket “manage all products” controls are exposed.'));
 }
 function renderConnections(detail) {
   const rows = [
@@ -545,6 +590,7 @@ function renderConnections(detail) {
     ['Cloudflare Access denial records', data.incidents?.status === 'observed' ? 'Queried' : data.incidents?.status === 'not-configured' ? 'Not connected' : 'Unavailable', 'This hostname; returned account records and reported time window only.'],
     ['Account operations', data.auditAvailable ? 'Queried' : 'Unavailable', 'Configured Supabase account-service records, not all product databases.'],
     ['Admin validation evidence', data.release?.commit ? validationSummary(data.release.verification)[0] : 'Unavailable', 'Exact Admin build commit; no general deployment control.'],
+    ['Public product declarations', data.sourceStates.products?.status === 'ready' ? 'Queried' : data.sourceStates.products?.status === 'error' ? 'Unavailable' : 'Not checked', 'Canonical public catalogue; not health or administrative authority.'],
     ['Passive public-surface report', data.report ? 'Queried' : 'Not available', 'Only explicitly configured HTTPS routes and integrity targets.'],
     ['WAF / bot / injection event feed', 'Not connected by this interface', 'No attack totals, policy changes or containment claims.'],
     ['Vulnerability / IP reputation / geo signals', 'Not connected', 'Requires an explicitly reviewed supported source.']

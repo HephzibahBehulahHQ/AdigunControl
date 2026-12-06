@@ -31,6 +31,20 @@ export function repositoryRecord(record) {
     visibility: ['Public', 'Private'].includes(record.visibility) ? record.visibility : 'Unknown',
     createdAt: Number.isFinite(Date.parse(record.createdAt)) ? record.createdAt : null};
 }
+export function catalogueProduct(record) {
+  const fields = ['name', 'description', 'division'];
+  if (!record || fields.some(key => typeof record[key] !== 'string' || !record[key].trim() || record[key].length > (key === 'description' ? 2000 : 160))) return null;
+  const href = safeEvidenceUrl(record.url);
+  if (!href) return null;
+  const url = new URL(href);
+  if (!/^[a-z0-9-]+\.hephzibahbehulah\.com$/.test(url.hostname) || /^(?:admin|admin-preview)\./.test(url.hostname) || url.pathname !== '/' || url.search || url.hash) return null;
+  return {name: record.name.trim(), description: record.description.trim(), division: record.division.trim(), url: href};
+}
+export function filterCatalogueProducts(products, brand = 'all', query = '') {
+  const search = String(query).trim().toLocaleLowerCase();
+  return products.filter(product => (brand === 'all' || product.division === brand) &&
+    (!search || [product.name, product.description, product.division].some(value => value.toLocaleLowerCase().includes(search))));
+}
 export function replaceQueue(rows, item) {
   return [...rows.filter(row => row.id !== item.id), item];
 }

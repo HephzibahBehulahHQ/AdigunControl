@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {permittedView, incidentSummary, validationSummary, repositoryRecord, replaceQueue, safeEvidenceUrl, requireSession, readAdminJson} from '../apps/admin/_hb/operations/operations-model.js';
+import {permittedView, incidentSummary, validationSummary, repositoryRecord, catalogueProduct, filterCatalogueProducts, replaceQueue, safeEvidenceUrl, requireSession, readAdminJson} from '../apps/admin/_hb/operations/operations-model.js';
 
 test('operations permissions never derive an Owner role from the URL or brand scope', () => {
   for (const role of [undefined, 'Viewer', 'Operator']) {
@@ -50,4 +50,19 @@ test('private evidence request is same-origin, uncached and refuses HTML login p
   await assert.rejects(readAdminJson('/api/admin/security', {}, async () => Response.json({error: 'provider detail must not leak'}, {status: 429})), /Refresh limit/);
   await assert.rejects(readAdminJson('https://evil.example', {}, async () => assert.fail('Unexpected provider request')), /Invalid administrator endpoint/);
   assert.deepEqual(await readAdminJson('/api/admin/releases', {}, async () => Response.json({commit: null})), {commit: null});
+});
+
+test('catalogue products retain source brands and reject privileged or unrelated destinations', () => {
+  const valid = {name: 'Synthetic Circuit Lab', description: 'Public learning description', division: 'Elektroniker', url: 'https://adigunsynthetic.hephzibahbehulah.com/'};
+  assert.deepEqual(catalogueProduct(valid), valid);
+  for (const url of ['https://admin.hephzibahbehulah.com/', 'https://admin-preview.hephzibahbehulah.com/', 'https://evil.example/', 'https://adigunsynthetic.hephzibahbehulah.com/admin', 'javascript:alert(1)', 'https://adigunsynthetic.hephzibahbehulah.com/?token=value']) assert.equal(catalogueProduct({...valid, url}), null);
+  assert.equal(catalogueProduct({...valid, name: ''}), null);
+  assert.equal(catalogueProduct({...valid, description: undefined}), null);
+  const other = catalogueProduct({...valid, name: 'Synthetic Study', division: 'Evangelist'});
+  const utility = catalogueProduct({...valid, name: 'Synthetic Utility', division: 'Company-wide utility'});
+  assert.deepEqual(filterCatalogueProducts([valid, other, utility], 'Elektroniker'), [valid]);
+  assert.deepEqual(filterCatalogueProducts([valid, other, utility], 'Evangelist', 'study'), [other]);
+  assert.equal(filterCatalogueProducts([valid, other, utility], 'AI').length, 0);
+  assert.equal(filterCatalogueProducts([valid, other, utility], 'all').length, 3);
+  assert.deepEqual(filterCatalogueProducts([valid, other, utility], 'all', 'utility'), [utility]);
 });
