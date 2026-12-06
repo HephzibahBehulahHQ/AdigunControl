@@ -117,10 +117,11 @@ function releasePreflight(report) {
   requireGate(['matches','not confirmed'].includes(candidate.assetRouting),'ASSET_ROUTING_DIFFERENT');
   // Unreturned live asset metadata remains unknown. The source guard is positive; authenticated acceptance is later.
 }
-async function accessBoundary(fetcher) {
+async function accessBoundary(fetcher,host='admin-preview.'+domain) {
+  requireGate(workers.some(worker=>worker.host===host),'ACCESS_BOUNDARY_UNCONFIRMED');
   for(const resource of ['/','/admin/','/admin/tools/','/admin/cyber-os/','/api/admin/security/session','/_hb/admin-shell.js']) {
     try {
-      const response=await fetcher('https://admin-preview.'+domain+resource,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000)});
+      const response=await fetcher('https://'+host+resource,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000)});
       const target=new URL(response.headers.get('location')||'');
       requireGate([302,303,307,308].includes(response.status)&&target.protocol==='https:'&&target.hostname===loginHost,'ACCESS_BOUNDARY_UNCONFIRMED');
       try{await response.body?.cancel();}catch{}
@@ -179,6 +180,8 @@ async function runPrivate({command,args,cwd,env,logPath}) {
     child.once('close',code=>code===0?resolve():reject(failure('CLI_OPERATION_UNCONFIRMED')));
   });}finally{await log.close();}
 }
+// Shared evidence/runner primitives; each publisher retains a fixed target and separate activation gate.
+export const adminReleaseEvidence=Object.freeze({provider,snapshot,verifyMain,accessBoundary,runPrivate});
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
     requireGate(process.argv.length===2,'RELEASE_CONTEXT_REJECTED');
