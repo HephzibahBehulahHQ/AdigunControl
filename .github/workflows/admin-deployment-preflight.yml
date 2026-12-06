@@ -2,6 +2,10 @@ name: Inspect Admin deployment compatibility
 on:
   workflow_dispatch:
     inputs:
+      account_readiness:
+        description: Report only whether existing account deployment credentials are present
+        type: boolean
+        default: false
       proposed_profiles:
         description: Compare reviewed per-target proposals instead of raw source (read only)
         type: boolean
@@ -31,3 +35,15 @@ jobs:
           else
             node platform/admin-deployment-preflight.mjs
           fi
+      - name: Inspect account deployment credential availability without values
+        if: inputs.account_readiness
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          const names=['SUPABASE_ACCESS_TOKEN','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_DB_URL','SUPABASE_DB_PASSWORD'];
+          console.log(JSON.stringify({readOnly:true,credentialPresence:Object.fromEntries(names.map(name=>[name,Boolean(process.env[name])])),valuesDisclosed:false,providerWrites:false},null,2));
+          JS
