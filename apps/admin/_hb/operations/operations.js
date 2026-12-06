@@ -1,3 +1,4 @@
+import {createAccountsWorkspace} from './operations-accounts.js';
 import {ADMIN_VIEWS, OWNER_VIEWS, OPERATOR_VIEWS, permittedView, incidentSummary, validationSummary, repositoryRecord, catalogueProduct, filterCatalogueProducts, replaceQueue, safeEvidenceUrl, requireSession, readAdminJson} from './operations-model.js';
 
 const element = (id) => document.getElementById(id);
@@ -16,6 +17,7 @@ let refreshInProgress = false;
 let requestGeneration = 0;
 let pending = null;
 let submitting = false;
+const accountsWorkspace = createAccountsWorkspace({read, getSession: () => data, onFeedback: feedback});
 
 function node(tag, value, className) {
   const item = document.createElement(tag);
@@ -56,6 +58,7 @@ async function read(path, options = {}) {
 
 function expireSession() {
   requestGeneration++;
+  accountsWorkspace.reset();
   data.signedIn = false;
   data.rows = []; data.activity = []; data.accounts = []; data.report = null; data.release = null; data.incidents = null; data.repositories = []; data.products = [];
   selected = null; pending = null;
@@ -498,7 +501,7 @@ async function refreshView(view) {
   if (!data.signedIn || refreshInProgress) return;
   refreshInProgress = true; renderView();
   try {
-    const tasks = ({users: () => [loadAccounts(data.page)], audit: () => [loadAudit()],
+    const tasks = ({users: () => [accountsWorkspace.refresh()], audit: () => [loadAudit()],
       releases: () => [loadRelease()], incidents: () => [loadIncidents()],
       siem: () => [loadIncidents(), loadAudit(), loadRelease(), ...(data.role === 'Owner' ? [loadSecurityReport()] : [])],
       assets: () => [loadSecurityReport()], products: () => [loadProducts(), loadRepositories()],
@@ -617,6 +620,7 @@ const titles = ADMIN_VIEWS;
 function renderView() {
   const key = location.hash.slice(1);
   const view = data.signedIn ? permittedView(key, data.role) : 'overview';
+  document.body.dataset.hbAdminView = view;
   element('page-title').textContent = titles[view];
   element('overview').hidden = view !== 'overview';
   const detail = element('detail-view');
@@ -626,23 +630,7 @@ function renderView() {
     if (link.hash === '#' + view) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  if (view === 'users') {
-    const list = node('ul');
-    for (const account of data.accounts) {
-      const row = node('li', (account.email || account.id) + ' · ' + (account.owner ? 'Protected owner' : accountState(account) ? 'Paused' : 'Sign-ins allowed'));
-      if (!account.owner && account.email) {
-        row.append(document.createTextNode(' '), button('Review account', () => selectItem(accountItem(account))));
-      }
-      list.append(row);
-    }
-    detail.append(list);
-    {
-      if (!data.accounts.length) detail.append(node('p', data.accountsAvailable ? 'No users returned on this account page.' : 'Account source unavailable; no user count can be inferred.'));
-      detail.append(node('p', 'This is the currently configured account service, not a unified account database for every product.'));
-      if (data.page > 1) detail.append(button('Previous page', () => loadAccounts(data.page - 1)));
-      if (data.nextPage) detail.append(button('Next page', () => loadAccounts(data.nextPage)));
-    }
-  }
+  if (view === 'users') accountsWorkspace.mount(detail);
   if (view === 'releases') {
     detail.append(node('p', data.release?.commit || 'Deployed build identity unavailable.'));
     detail.append(node('p', 'This view reports Admin validation and build identity. A successful validation is not proof of a new production deployment.'));

@@ -127,3 +127,29 @@ dialog input, dialog textarea { display: block; width: 100%; margin-top: .3rem; 
   .summary a { min-height: 4.75rem; }
   .workspace { padding-inline: .85rem; }
 }
+
+/* Product account controls keep the shared header, footer and navigation intact. */
+body[data-hb-admin-view="users"] > .review { display: none; }
+body[data-hb-admin-view="users"] > .workspace { grid-column: 2 / 4; }
+.account-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-block: 1rem; }
+.account-controls label, .account-confirmation label { display: grid; gap: .5rem; }
+.account-controls select, #detail-view input, .account-confirmation input, .account-confirmation textarea { max-width: 100%; padding: .7rem; background: var(--hb-surface); border: 1px solid var(--line); border-radius: .4rem; }
+.account-capabilities { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+.account-capabilities span { border: 1px solid var(--line); padding: .5rem; border-radius: .4rem; font-size: .85rem; }
+.account-coverage, .account-warning { margin-block: 1rem; line-height: 1.6; }
+.account-warning { border-left: 3px solid var(--hb-gold); padding-left: .8rem; }
+.account-table { overflow-x: auto; margin-block: 1rem; }
+.account-table table { width: 100%; border-collapse: collapse; }
+.account-table th, .account-table td { text-align: left; vertical-align: top; padding: .8rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.account-table small { display: block; color: var(--hb-gold); }
+.account-row-actions { min-width: 13rem; }
+.account-row-actions button { margin: .2rem; }
+.account-signout:not(:disabled) { border-color: var(--hb-cyan); }
+.account-session-panel { margin-block: 1.5rem; padding: 1rem; border: 1px solid var(--hb-cyan); border-radius: .7rem; }
+.account-session-row { margin-top: 1rem; padding: 1rem; background: var(--hb-surface); border: 1px solid var(--line); border-radius: .5rem; }
+.account-session-row p, .account-session-panel > p { margin-block: .6rem; }
+.account-session-id { overflow-wrap: anywhere; font-family: monospace; }
+.account-confirmation { width: min(42rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; color: inherit; background: var(--hb-surface); border: 1px solid var(--hb-cyan); border-radius: .8rem; }
+.account-confirmation::backdrop { background: #000b; }
+.account-confirmation form { display: grid; gap: 1rem; }
+@media (max-width: 760px) { body[data-hb-admin-view="users"] > .workspace { grid-column: 1; } .account-controls label { width: 100%; } .account-table th, .account-table td { padding: .5rem; } }
