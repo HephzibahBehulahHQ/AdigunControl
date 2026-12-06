@@ -46,3 +46,8 @@ html[data-hb-admin-shell=true] :is(.os-top,.topbar){visibility:hidden}
 
 /* One task taxonomy across all private entry points. */
 .hb-admin-nav-group{display:grid;gap:4px;min-width:0}.hb-admin-global-nav .hb-admin-nav-group small{display:block;white-space:normal;line-height:1.6}
+/* Users & access owns its contextual session panel within the main workspace. */
+body.hb-admin-redesign[data-hb-admin-view=users]>.workspace{padding-right:30px}
+body.hb-admin-redesign[data-hb-admin-view=users]>.review{display:none}
+body.hb-admin-redesign[data-hb-admin-view=users]>.workspace~.hb-admin-bottom{margin-right:0}
+@media(max-width:800px){body.hb-admin-redesign[data-hb-admin-view=users]>.workspace{padding-right:16px}}
