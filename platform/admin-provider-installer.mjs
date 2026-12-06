@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {inspectAccountProvider} from './admin-account-provider-readiness.mjs';
 import {prepareAccountFunctionPackage} from './admin-account-deployment-package.mjs';
 import {installerGate,installationTransaction,VENDOR_HISTORY_FINGERPRINT_SQL} from './admin-provider-install-sql.mjs';
-import {existingApiCredentials,syntheticSessionAcceptance} from './admin-provider-hosted-acceptance.mjs';
+import {existingApiCredentials,syntheticSessionAcceptance,SYNTHETIC_CLEANUP_VISIBILITY_SQL} from './admin-provider-hosted-acceptance.mjs';
 import {CANONICAL_MIGRATION_SHA256} from './admin-provider-private-handoff.mjs';
 import {adminReleaseEvidence} from './admin-preview-release.mjs';
 const PROJECT='vnckoocsookbaqalybje',FUNCTION='hb-admin-accounts',REPO='HephzibahBehulahHQ/AdigunControl';
@@ -36,6 +36,10 @@ async function currentMain({sha,githubToken,fetcher}){
  requireGate(/^[a-f0-9]{40}$/.test(sha||'')&&typeof githubToken==='string'&&githubToken,'CURRENT_MAIN_UNCONFIRMED');
  const response=await fetcher('https://api.github.com/repos/'+REPO+'/branches/main',{method:'GET',headers:{authorization:'Bearer '+githubToken,accept:'application/vnd.github+json','user-agent':'AdigunControl-Provider-Installer'},redirect:'error',signal:AbortSignal.timeout(15000)});const body=JSON.parse((await responseBytes(response)).toString('utf8'));requireGate(body.commit?.sha===sha,'CURRENT_MAIN_UNCONFIRMED');
 }
+export async function verifySyntheticCleanupVisibility(management){
+ const rows=await management('/database/query',{method:'POST',body:{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:true,disable_statement_timeout:false}});
+ requireGate(Array.isArray(rows)&&rows.length===1&&rows[0].cleanup_visible===true,'SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED');
+}
 async function capture({token,fetcher,directory}){
  const evidence={};await fs.mkdir(directory,{mode:0o700});
  const receipt=await inspectAccountProvider({token,fetcher,persistEvidence:async(name,value)=>{evidence[name]=value;await fs.writeFile(path.join(directory,name),JSON.stringify(value),{mode:0o600,flag:'wx'});}});
@@ -50,7 +54,7 @@ export async function executeProviderInstaller({token,githubToken,sha,ref,reposi
   await currentMain({sha,githubToken,fetcher});
   const {management,project}=installerClients({token,fetcher});
   const privateDirectory=await fs.mkdtemp(path.join(tempDirectory,'private-provider-install-'));await fs.chmod(privateDirectory,0o700);
-  const before=await capture({token,fetcher,directory:path.join(privateDirectory,'before')});installerGate(before.receipt);
+  const before=await capture({token,fetcher,directory:path.join(privateDirectory,'before')});installerGate(before.receipt);await verifySyntheticCleanupVisibility(management);
   const metadata=before.evidence['function-metadata.json'],source=await fs.readFile(path.join(tempDirectory,'private-provider-handoff/canonical-migration.sql'));
   requireGate(createHash('sha256').update(source).digest('hex')===CANONICAL_MIGRATION_SHA256,'PRIVATE_PACKET_HASH_REJECTED');
   const transaction=installationTransaction(source,before.evidence['schema-metadata.json']);
@@ -84,7 +88,7 @@ if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.m
   const mode=process.argv[2];requireGate(process.argv.length===3&&['preflight','release'].includes(mode),'INSTALL_CONTEXT_REJECTED');
   const rootDirectory=fileURLToPath(new URL('../',import.meta.url)),tempDirectory=process.env.RUNNER_TEMP;
   requireGate(process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_REPOSITORY===REPO&&process.env.ADMIN_PROVIDER_INSTALL_CONFIRMATION==='INSTALL VERIFIED SIMULATOR SIGNOUT'&&path.isAbsolute(tempDirectory||''),'INSTALL_CONTEXT_REJECTED');
-  if(mode==='preflight'){await currentMain({sha:process.env.GITHUB_SHA,githubToken:process.env.GITHUB_TOKEN,fetcher:fetch});const directory=await fs.mkdtemp(path.join(tempDirectory,'provider-preflight-'));const before=await capture({token:process.env.SUPABASE_ACCESS_TOKEN,fetcher:fetch,directory:path.join(directory,'snapshot')});installerGate(before.receipt);console.log(JSON.stringify({preflightPassed:true,existingManualBaselinePreserved:true,providerWrites:false}));}
+  if(mode==='preflight'){await currentMain({sha:process.env.GITHUB_SHA,githubToken:process.env.GITHUB_TOKEN,fetcher:fetch});const directory=await fs.mkdtemp(path.join(tempDirectory,'provider-preflight-'));const before=await capture({token:process.env.SUPABASE_ACCESS_TOKEN,fetcher:fetch,directory:path.join(directory,'snapshot')});installerGate(before.receipt);await verifySyntheticCleanupVisibility(installerClients({token:process.env.SUPABASE_ACCESS_TOKEN}).management);console.log(JSON.stringify({preflightPassed:true,cleanupVisibilityVerified:true,existingManualBaselinePreserved:true,providerWrites:false}));}
   else console.log(JSON.stringify(await executeProviderInstaller({token:process.env.SUPABASE_ACCESS_TOKEN,githubToken:process.env.GITHUB_TOKEN,sha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,repository:process.env.GITHUB_REPOSITORY,confirmation:process.env.ADMIN_PROVIDER_INSTALL_CONFIRMATION,rootDirectory,tempDirectory,supabaseCli:process.env.ADMIN_SUPABASE_CLI}),null,2));
  }catch(error){console.error(JSON.stringify(error.installReceipt||{error:error.safeProviderInstallCode||'PROVIDER_INSTALL_PREFLIGHT_UNCONFIRMED',providerWrites:false,rawLogsPublished:false}));process.exitCode=1;}
 }

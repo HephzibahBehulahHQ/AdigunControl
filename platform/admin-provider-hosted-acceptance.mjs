@@ -14,6 +14,7 @@ export function verifiedSyntheticUser(raw,{email,nonce,started}){
 function sessionClaims(tokens,user){let claims;try{claims=JSON.parse(Buffer.from(tokens.access_token.split('.')[1],'base64url').toString('utf8'));}catch{guard(false);}guard(claims.sub===user.id&&uuid.test(claims.session_id||''));return {jwt:tokens.access_token,id:claims.session_id.toLowerCase()};}
 const cleanupTables=['auth.users','auth.sessions','adigun_simulator_private.product_accounts','adigun_simulator_private.verified_sessions','public.adigun_simulator_cloud_projects','public.adigun_simulator_cloud_revisions','public.hb_admin_operations'];
 const visible=tables=>"pg_catalog.current_setting('transaction_read_only')='on' and "+tables.map(table=>"pg_catalog.has_table_privilege(current_user,'"+table+"','SELECT') and not pg_catalog.row_security_active('"+table+"'::regclass)").join(' and ');
+export const SYNTHETIC_CLEANUP_VISIBILITY_SQL="select ("+visible(cleanupTables)+") as cleanup_visible";
 export function syntheticIdentityLookupSql(plans,nonce,started){
  guard(Array.isArray(plans)&&plans.length>0&&plans.length<=2&&/^[a-f0-9]{64}$/.test(nonce)&&Number.isFinite(started));
  guard(plans.every(plan=>typeof plan.email==='string'&&plan.email.startsWith('hb-admin-'+nonce.slice(0,32)+'-')&&plan.email.endsWith('@example.invalid')));
