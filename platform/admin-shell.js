@@ -73,8 +73,8 @@ function mount() {
 
   // Preserve operational status/search IDs and their existing event handlers.
   const controls = make('div', undefined, 'hb-admin-local-controls');
-  const search = oldHeader.querySelector('#globalResourceSearch, .cyber-top-search, #globalSearch'); if (search) controls.append(search);
-  for (const selector of ['#role', '#access', '#accessStatus', '#identityEmail']) { const node = oldHeader.querySelector(selector); if (node) accountPanel.prepend(node); }
+  const searchInput = oldHeader.querySelector('#globalResourceSearch, .cyber-top-search, #globalSearch'); const search = searchInput?.closest('.hb-search-wrap, .cyber-top-search') || searchInput; if (search) controls.append(search);
+  for (const selector of ['#role', '#access', '#accessStatus', '#identityEmail']) { const node = document.querySelector(selector); if (node) accountPanel.prepend(node); }
   oldHeader.replaceWith(controls); document.body.prepend(header);
   const measureHeader = () => root.style.setProperty('--hb-top-height', Math.ceil(header.getBoundingClientRect().height) + 'px');
   new ResizeObserver(measureHeader).observe(header); measureHeader();
