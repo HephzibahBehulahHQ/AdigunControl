@@ -69,11 +69,21 @@ export async function readOnlyCauseMetadata(management){
   for(const [field,key]of [['providerDatabaseReadOnlySetting','database_readonly_setting'],['providerRoleReadOnlySetting','role_readonly_setting'],['providerDatabaseRoleReadOnlySetting','database_role_readonly_setting']])if(typeof row[key]==='boolean')result[field]=row[key];return result;
  }catch{return result;}
 }
+export const PROVIDER_READWRITE_PROBE_SQL="begin read write;select pg_catalog.current_setting('transaction_read_only')='off' as transaction_read_write,not pg_catalog.pg_is_in_recovery() as primary_not_recovery,pg_catalog.has_schema_privilege(current_user,'public','CREATE') as schema_create,pg_catalog.has_schema_privilege(current_user,'adigun_simulator_private','USAGE') as native_schema_usage,exists(select 1 from pg_catalog.pg_class relation where relation.oid=pg_catalog.to_regclass('public.hb_admin_operations') and pg_catalog.pg_has_role(current_user,relation.relowner,'USAGE')) as audit_owner_capable,current_user='supabase_read_only_user' as is_supabase_read_only_role;rollback;";
+export async function readWriteProbeMetadata(management){
+ const result={providerReadWriteProbeObserved:false,providerExplicitReadWriteIntentObserved:null,providerWriterSchemaCreate:null,providerWriterNativeSchemaUsage:null,providerWriterAuditOwner:null,providerIsRestrictedReadOnlyRole:null,providerReadWriteProbeHttpStatus:null,providerReadWriteProbeSqlState:null};
+ try{
+  const rows=await management('/database/query',{method:'POST',body:{query:PROVIDER_READWRITE_PROBE_SQL,read_only:false,disable_statement_timeout:false}});
+  const fields=['transaction_read_write','primary_not_recovery','schema_create','native_schema_usage','audit_owner_capable','is_supabase_read_only_role'];
+  if(!Array.isArray(rows)||rows.length!==1||!rows[0]||fields.some(key=>typeof rows[0][key]!=='boolean'))return result;
+  const row=rows[0];return {...result,providerReadWriteProbeObserved:true,providerExplicitReadWriteIntentObserved:row.transaction_read_write&&row.primary_not_recovery,providerWriterSchemaCreate:row.schema_create,providerWriterNativeSchemaUsage:row.native_schema_usage,providerWriterAuditOwner:row.audit_owner_capable,providerIsRestrictedReadOnlyRole:row.is_supabase_read_only_role};
+ }catch(error){const diagnostic=error.providerDiagnostic;if(Number.isInteger(diagnostic?.providerHttpStatus)&&diagnostic.providerHttpStatus>=100&&diagnostic.providerHttpStatus<=599)result.providerReadWriteProbeHttpStatus=diagnostic.providerHttpStatus;if(sqlStates.has(diagnostic?.providerSqlState))result.providerReadWriteProbeSqlState=diagnostic.providerSqlState;return result;}
+}
 export async function verifyProviderTransactionMode(management){
  const rows=await management('/database/query',{method:'POST',body:{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false}});
  requireGate(Array.isArray(rows)&&rows.length===1&&['transaction_read_only','default_transaction_read_only','in_recovery'].every(key=>typeof rows[0][key]==='boolean'),'PROVIDER_TRANSACTION_MODE_UNCONFIRMED');
  const mode={providerTransactionReadOnly:rows[0].transaction_read_only,providerDefaultReadOnly:rows[0].default_transaction_read_only,providerInRecovery:rows[0].in_recovery};
- if(Object.values(mode).some(Boolean)){Object.assign(mode,await readOnlyCauseMetadata(management));const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
+ if(Object.values(mode).some(Boolean)){Object.assign(mode,await readOnlyCauseMetadata(management));if(mode.providerInRecovery===false&&mode.providerReadOnlySettingSource==='user'&&mode.providerRoleReadOnlySetting===true&&mode.providerDatabaseReadOnlySetting===false&&mode.providerDatabaseRoleReadOnlySetting===false&&Number.isSafeInteger(mode.providerDatabaseSizeMiB)&&mode.providerDatabaseSizeMiB>0&&mode.providerDatabaseSizeMiB<=64)Object.assign(mode,await readWriteProbeMetadata(management));const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
 }
 async function capture({token,fetcher,directory}){
  const evidence={};await fs.mkdir(directory,{mode:0o700});
