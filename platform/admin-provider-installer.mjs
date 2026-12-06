@@ -37,7 +37,7 @@ async function currentMain({sha,githubToken,fetcher}){
  const response=await fetcher('https://api.github.com/repos/'+REPO+'/branches/main',{method:'GET',headers:{authorization:'Bearer '+githubToken,accept:'application/vnd.github+json','user-agent':'AdigunControl-Provider-Installer'},redirect:'error',signal:AbortSignal.timeout(15000)});const body=JSON.parse((await responseBytes(response)).toString('utf8'));requireGate(body.commit?.sha===sha,'CURRENT_MAIN_UNCONFIRMED');
 }
 export async function verifySyntheticCleanupVisibility(management){
- const rows=await management('/database/query',{method:'POST',body:{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:true,disable_statement_timeout:false}});
+ const rows=await management('/database/query',{method:'POST',body:{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:false,disable_statement_timeout:false}});
  requireGate(Array.isArray(rows)&&rows.length===1&&rows[0].cleanup_visible===true,'SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED');
 }
 async function capture({token,fetcher,directory}){

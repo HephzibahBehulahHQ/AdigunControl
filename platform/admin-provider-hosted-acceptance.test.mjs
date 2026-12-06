@@ -36,8 +36,8 @@ function fixture({wrongCleanupIdentity=false,denySignup=false,ignoreRequestedId=
   const sql=options.body.query;assert.ok(['/database/query','/database/query/read-only'].includes(path));
   if(sql.includes('insert into adigun_simulator_private.product_accounts')){for(const [id,session]of sessions)if(sql.includes(id)&&sql.includes(session.user.id))members.add(id);return [];}
   if(sql.includes('delete from public.hb_admin_operations')){for(const id of audits.keys())if(sql.includes(id))audits.delete(id);return [];}
-  if(sql.includes('as cleanup_identity_visible')){assert.equal(path,'/database/query');assert.equal(options.body.read_only,true);return [{cleanup_identity_visible:!filteredIdentityLookup,unproven_reserved_email_present:false,accounts:filteredIdentityLookup?[]:[...users.values()]}];}
-  if(sql.includes('as cleanup_visible')){assert.equal(path,'/database/query');assert.equal(options.body.read_only,true);return [{cleanup_visible:!filteredCleanup,clean:filteredCleanup||users.size===0&&members.size===0&&audits.size===0}];}assert.fail('Unexpected synthetic SQL');
+  if(sql.includes('as cleanup_identity_visible')){assert.equal(path,'/database/query');assert.equal(options.body.read_only,false);return [{cleanup_identity_visible:!filteredIdentityLookup,unproven_reserved_email_present:false,accounts:filteredIdentityLookup?[]:[...users.values()]}];}
+  if(sql.includes('as cleanup_visible')){assert.equal(path,'/database/query');assert.equal(options.body.read_only,false);return [{cleanup_visible:!filteredCleanup,clean:filteredCleanup||users.size===0&&members.size===0&&audits.size===0}];}assert.fail('Unexpected synthetic SQL');
  };
  return {users,sessions,members,audits,deletes,calls,options:{management,project,credentials,nonce,persistManifest:async value=>manifests.push(structuredClone(value))}};
 }
@@ -62,5 +62,5 @@ test('RLS-filtered identity/count evidence never becomes a clean claim',async()=
  const filtered=fixture({filteredCleanup:true});await assert.rejects(syntheticSessionAcceptance(filtered.options),error=>error.acceptanceReceipt.syntheticCleanupVerified===false);
  const invisible=fixture({filteredIdentityLookup:true});await assert.rejects(syntheticSessionAcceptance(invisible.options),error=>error.acceptanceReceipt.syntheticCleanupVerified===false);assert.equal(invisible.deletes.length,0);
  const lookup=syntheticIdentityLookupSql([{email:'hb-admin-'+nonce.slice(0,32)+'-0@example.invalid'}],nonce,Date.now());assert.match(lookup,/raw_app_meta_data/);assert.match(lookup,/cleanup_identity_visible/);assert.match(lookup,/row_security_active/);assert.match(lookup,/unproven_reserved_email_present/);
- const check=syntheticCleanupVerificationSql([randomUUID()],[randomUUID()]);assert.match(check,/cleanup_visible/);assert.match(check,/transaction_read_only/);assert.match(check,/row_security_active/);
+ const check=syntheticCleanupVerificationSql([randomUUID()],[randomUUID()]);assert.match(check,/cleanup_visible/);assert.doesNotMatch(check,/transaction_read_only/);assert.match(check,/row_security_active/);
 });

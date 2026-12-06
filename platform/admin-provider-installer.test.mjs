@@ -47,7 +47,7 @@ test('actual release preflight rejects filtered generic cleanup visibility befor
   if(url.hostname==='api.github.com')return Response.json({commit:{sha}});
   if(init.method==='GET'&&url.pathname.endsWith('/functions/hb-admin-accounts'))return Response.json({id:'synthetic-function-id',slug:'hb-admin-accounts',name:'hb-admin-accounts',version:1,status:'ACTIVE',verify_jwt:false,import_map:false,ezbr_sha256:'b'.repeat(64)});
   assert.equal(init.method,'POST');const body=JSON.parse(init.body);
-  if(url.pathname.endsWith('/database/query')){assert.deepEqual(body,{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:true,disable_statement_timeout:false});return Response.json([{cleanup_visible:false}]);}
+  if(url.pathname.endsWith('/database/query')){assert.deepEqual(body,{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:false,disable_statement_timeout:false});return Response.json([{cleanup_visible:false}]);}
   assert.ok(url.pathname.endsWith('/database/query/read-only'));
   if(body.query===ACCOUNT_PROVIDER_INVENTORY_SQL)return Response.json([{inventory:{tables:['product_accounts','verified_sessions','admin_operations'].map(label=>({label,present:true,rowLevelSecurity:true})),functions:['native_private_guard','native_public_guard','admin_capabilities','admin_account','admin_accounts','admin_sessions','admin_revoke'].map(label=>({label,present:!label.startsWith('admin_'),adminOnly:label.startsWith('admin_'),serviceRoleExecute:false,anonExecute:false,authenticatedExecute:false,definitionHash:label.startsWith('admin_')?null:'c'.repeat(32)})),auditColumns:['product_id','target_session_id','affected_sessions'].map(label=>({label,present:false})),policyMarkers:['cloud_projects','cloud_revisions'].map(label=>({label,present:true,restrictive:true,sessionGuardReferenced:true}))}}]);
   if(body.query===ACCOUNT_MIGRATION_HISTORY_SQL)return Response.json([{history:{present:true,ordinaryTable:true,versionTextNotNull:true,statementsTextArray:true,nameText:true,versionPrimaryKey:true,unsupportedRequiredColumns:false}}]);
@@ -56,6 +56,6 @@ test('actual release preflight rejects filtered generic cleanup visibility befor
  };
  await assert.rejects(executeProviderInstaller({token:'synthetic',githubToken:'synthetic',sha,ref:'refs/heads/main',repository:'HephzibahBehulahHQ/AdigunControl',confirmation:'INSTALL VERIFIED SIMULATOR SIGNOUT',rootDirectory:tempDirectory,tempDirectory,supabaseCli:path.join(tempDirectory,'unused-cli'),fetcher,run:async()=>assert.fail('CLI must not run')}),error=>error.installReceipt.error==='SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED'&&error.installReceipt.providerWrites===false&&error.installReceipt.migrationAttempted===false);
  assert.equal(calls.some(({url})=>url.pathname.includes('/auth/')||url.pathname.endsWith('/api-keys')),false);
- assert.equal(calls.some(({init})=>init.body&&JSON.parse(init.body).read_only===false),false);
+ assert.ok(calls.filter(({url})=>url.pathname.endsWith('/database/query')).every(({init})=>JSON.parse(init.body).query===SYNTHETIC_CLEANUP_VISIBILITY_SQL));
  assert.doesNotMatch(SYNTHETIC_CLEANUP_VISIBILITY_SQL,/\bfrom\s+(?:auth\.|public\.|adigun_simulator_private\.)/i);
 });

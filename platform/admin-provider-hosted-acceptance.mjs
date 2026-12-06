@@ -13,7 +13,7 @@ export function verifiedSyntheticUser(raw,{email,nonce,started}){
 }
 function sessionClaims(tokens,user){let claims;try{claims=JSON.parse(Buffer.from(tokens.access_token.split('.')[1],'base64url').toString('utf8'));}catch{guard(false);}guard(claims.sub===user.id&&uuid.test(claims.session_id||''));return {jwt:tokens.access_token,id:claims.session_id.toLowerCase()};}
 const cleanupTables=['auth.users','auth.sessions','adigun_simulator_private.product_accounts','adigun_simulator_private.verified_sessions','public.adigun_simulator_cloud_projects','public.adigun_simulator_cloud_revisions','public.hb_admin_operations'];
-const visible=tables=>"pg_catalog.current_setting('transaction_read_only')='on' and "+tables.map(table=>"pg_catalog.has_table_privilege(current_user,'"+table+"','SELECT') and not pg_catalog.row_security_active('"+table+"'::regclass)").join(' and ');
+const visible=tables=>tables.map(table=>"pg_catalog.has_table_privilege(current_user,'"+table+"','SELECT') and not pg_catalog.row_security_active('"+table+"'::regclass)").join(' and ');
 export const SYNTHETIC_CLEANUP_VISIBILITY_SQL="select ("+visible(cleanupTables)+") as cleanup_visible";
 export function syntheticIdentityLookupSql(plans,nonce,started){
  guard(Array.isArray(plans)&&plans.length>0&&plans.length<=2&&/^[a-f0-9]{64}$/.test(nonce)&&Number.isFinite(started));
@@ -32,7 +32,7 @@ export async function syntheticSessionAcceptance({management,project,credentials
  const service=(endpoint,options={})=>project(endpoint,{...options,key:credentials.service,jwt:credentials.service});
  const member=(endpoint,session,options={})=>project(endpoint,{...options,key:credentials.public,jwt:session.jwt});
  const sql=async query=>management('/database/query',{method:'POST',body:{query,read_only:false,disable_statement_timeout:false}});
- const sqlRead=async query=>management('/database/query',{method:'POST',body:{query,read_only:true,disable_statement_timeout:false}});
+ const ownerSelect=async query=>{guard(query.startsWith('select ')&&!/[;]|--|\/\*/.test(query));return management('/database/query',{method:'POST',body:{query,read_only:false,disable_statement_timeout:false}});};
  const reason='Synthetic session acceptance '+nonce;
  const save=()=>persistManifest({nonce,users:users.map(user=>({id:user.id,email:user.email,nonce:user.nonce})),requestIds:requests});
  let failure;
@@ -76,7 +76,7 @@ export async function syntheticSessionAcceptance({management,project,credentials
   try{
    const existing=[];
    if(users.length){
-    const lookup=await sqlRead(syntheticIdentityLookupSql(users,nonce,started));
+    const lookup=await ownerSelect(syntheticIdentityLookupSql(users,nonce,started));
     guard(Array.isArray(lookup)&&lookup.length===1&&lookup[0].cleanup_identity_visible===true&&lookup[0].unproven_reserved_email_present===false&&Array.isArray(lookup[0].accounts)&&lookup[0].accounts.length<=users.length);
     const seen=new Set();
     for(const row of lookup[0].accounts){
@@ -92,7 +92,7 @@ export async function syntheticSessionAcceptance({management,project,credentials
     await sql("begin;do $cleanup$ begin if not ("+checks+") then raise exception 'Synthetic cleanup identity changed';end if;end $cleanup$;delete from public.hb_admin_operations where id in ("+requests.map(id=>quote(id)+'::uuid').join(',')+") and target_user_id in ("+existing.map(user=>quote(user.id)+'::uuid').join(',')+") and reason="+quote(reason)+";commit;");
    }
    for(const user of existing)await service('/auth/v1/admin/users/'+user.id,{method:'DELETE'});
-   if(existing.length){const rows=await sqlRead(syntheticCleanupVerificationSql(existing.map(user=>user.id),requests));guard(Array.isArray(rows)&&rows.length===1&&rows[0].cleanup_visible===true&&rows[0].clean===true);}
+   if(existing.length){const rows=await ownerSelect(syntheticCleanupVerificationSql(existing.map(user=>user.id),requests));guard(Array.isArray(rows)&&rows.length===1&&rows[0].cleanup_visible===true&&rows[0].clean===true);}
    cleanupVerified=true;
   }catch{cleanupVerified=false;}
  }
