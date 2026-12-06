@@ -54,6 +54,13 @@ export async function verifySyntheticCleanupVisibility(management){
  const rows=await management('/database/query',{method:'POST',body:{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:false,disable_statement_timeout:false}});
  requireGate(Array.isArray(rows)&&rows.length===1&&rows[0].cleanup_visible===true,'SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED');
 }
+export const PROVIDER_TRANSACTION_MODE_SQL="select pg_catalog.current_setting('transaction_read_only')='on' as transaction_read_only,pg_catalog.current_setting('default_transaction_read_only')='on' as default_transaction_read_only,pg_catalog.pg_is_in_recovery() as in_recovery";
+export async function verifyProviderTransactionMode(management){
+ const rows=await management('/database/query',{method:'POST',body:{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false}});
+ requireGate(Array.isArray(rows)&&rows.length===1&&['transaction_read_only','default_transaction_read_only','in_recovery'].every(key=>typeof rows[0][key]==='boolean'),'PROVIDER_TRANSACTION_MODE_UNCONFIRMED');
+ const mode={providerTransactionReadOnly:rows[0].transaction_read_only,providerDefaultReadOnly:rows[0].default_transaction_read_only,providerInRecovery:rows[0].in_recovery};
+ if(Object.values(mode).some(Boolean)){const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
+}
 async function capture({token,fetcher,directory}){
  const evidence={};await fs.mkdir(directory,{mode:0o700});
  const receipt=await inspectAccountProvider({token,fetcher,persistEvidence:async(name,value)=>{evidence[name]=value;await fs.writeFile(path.join(directory,name),JSON.stringify(value),{mode:0o600,flag:'wx'});}});
@@ -68,7 +75,7 @@ export async function executeProviderInstaller({token,githubToken,sha,ref,reposi
   await currentMain({sha,githubToken,fetcher});
   const {management,project}=installerClients({token,fetcher});
   const privateDirectory=await fs.mkdtemp(path.join(tempDirectory,'private-provider-install-'));await fs.chmod(privateDirectory,0o700);
-  const before=await capture({token,fetcher,directory:path.join(privateDirectory,'before')});installerGate(before.receipt);await verifySyntheticCleanupVisibility(management);
+  const before=await capture({token,fetcher,directory:path.join(privateDirectory,'before')});installerGate(before.receipt);Object.assign(state,await verifyProviderTransactionMode(management));await verifySyntheticCleanupVisibility(management);
   state.stage='preparation';
   const metadata=before.evidence['function-metadata.json'],source=await fs.readFile(path.join(tempDirectory,'private-provider-handoff/canonical-migration.sql'));
   requireGate(createHash('sha256').update(source).digest('hex')===CANONICAL_MIGRATION_SHA256,'PRIVATE_PACKET_HASH_REJECTED');
@@ -100,14 +107,14 @@ export async function executeProviderInstaller({token,githubToken,sha,ref,reposi
   requireGate(await historyFingerprint(management)===history,'VENDOR_HISTORY_CHANGED');state.functionPublishedConfirmed=true;
   state.stage='verified';
   return {...state,vendorHistoryUnchanged:true,existingManualBaselinePreserved:true,canonicalSourceHashVerified:true,adapterVersionVerified:true,existingFunctionAuthPreserved:true,existingFunctionBackupPrivate:true,rawLogsPublished:false,publicationReady:false};
- }catch(error){if(error.acceptanceReceipt)Object.assign(state,error.acceptanceReceipt);const safe=Error(error.safeProviderInstallCode||'PROVIDER_INSTALL_UNCONFIRMED');safe.installReceipt={...state,error:safe.message,...(error.providerDiagnostic||{}),automaticRetry:false,rawLogsPublished:false};throw safe;}
+ }catch(error){if(error.acceptanceReceipt)Object.assign(state,error.acceptanceReceipt);const safe=Error(error.safeProviderInstallCode||'PROVIDER_INSTALL_UNCONFIRMED');safe.installReceipt={...state,...(error.providerMode||{}),error:safe.message,...(error.providerDiagnostic||{}),automaticRetry:false,rawLogsPublished:false};throw safe;}
 }
 if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
  try{
   const mode=process.argv[2];requireGate(process.argv.length===3&&['preflight','release'].includes(mode),'INSTALL_CONTEXT_REJECTED');
   const rootDirectory=fileURLToPath(new URL('../',import.meta.url)),tempDirectory=process.env.RUNNER_TEMP;
   requireGate(process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_REPOSITORY===REPO&&process.env.ADMIN_PROVIDER_INSTALL_CONFIRMATION==='INSTALL VERIFIED SIMULATOR SIGNOUT'&&path.isAbsolute(tempDirectory||''),'INSTALL_CONTEXT_REJECTED');
-  if(mode==='preflight'){await currentMain({sha:process.env.GITHUB_SHA,githubToken:process.env.GITHUB_TOKEN,fetcher:fetch});const directory=await fs.mkdtemp(path.join(tempDirectory,'provider-preflight-'));const before=await capture({token:process.env.SUPABASE_ACCESS_TOKEN,fetcher:fetch,directory:path.join(directory,'snapshot')});installerGate(before.receipt);await verifySyntheticCleanupVisibility(installerClients({token:process.env.SUPABASE_ACCESS_TOKEN}).management);console.log(JSON.stringify({preflightPassed:true,cleanupVisibilityVerified:true,existingManualBaselinePreserved:true,providerWrites:false}));}
+  if(mode==='preflight'){await currentMain({sha:process.env.GITHUB_SHA,githubToken:process.env.GITHUB_TOKEN,fetcher:fetch});const directory=await fs.mkdtemp(path.join(tempDirectory,'provider-preflight-'));const before=await capture({token:process.env.SUPABASE_ACCESS_TOKEN,fetcher:fetch,directory:path.join(directory,'snapshot')});installerGate(before.receipt);const client=installerClients({token:process.env.SUPABASE_ACCESS_TOKEN});const mode=await verifyProviderTransactionMode(client.management);await verifySyntheticCleanupVisibility(client.management);console.log(JSON.stringify({...mode,preflightPassed:true,cleanupVisibilityVerified:true,existingManualBaselinePreserved:true,providerWrites:false}));}
   else console.log(JSON.stringify(await executeProviderInstaller({token:process.env.SUPABASE_ACCESS_TOKEN,githubToken:process.env.GITHUB_TOKEN,sha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,repository:process.env.GITHUB_REPOSITORY,confirmation:process.env.ADMIN_PROVIDER_INSTALL_CONFIRMATION,rootDirectory,tempDirectory,supabaseCli:process.env.ADMIN_SUPABASE_CLI}),null,2));
- }catch(error){console.error(JSON.stringify(error.installReceipt||{error:error.safeProviderInstallCode||'PROVIDER_INSTALL_PREFLIGHT_UNCONFIRMED',providerWrites:false,rawLogsPublished:false}));process.exitCode=1;}
+ }catch(error){console.error(JSON.stringify(error.installReceipt||{...(error.providerMode||{}),error:error.safeProviderInstallCode||'PROVIDER_INSTALL_PREFLIGHT_UNCONFIRMED',providerWrites:false,rawLogsPublished:false}));process.exitCode=1;}
 }

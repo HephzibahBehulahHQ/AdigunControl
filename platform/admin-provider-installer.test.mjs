@@ -6,7 +6,7 @@ import path from 'node:path';
 import {ACCOUNT_PROVIDER_INVENTORY_SQL,ACCOUNT_MIGRATION_HISTORY_SQL,ACCOUNT_MIGRATION_TARGET_SQL,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL} from './admin-account-provider-readiness.mjs';
 import {SYNTHETIC_CLEANUP_VISIBILITY_SQL} from './admin-provider-hosted-acceptance.mjs';
 import {installerGate,installationTransaction,VENDOR_HISTORY_FINGERPRINT_SQL} from './admin-provider-install-sql.mjs';
-import {installerClients,executeProviderInstaller,boundedProviderDiagnostic} from './admin-provider-installer.mjs';
+import {installerClients,executeProviderInstaller,boundedProviderDiagnostic,verifyProviderTransactionMode,PROVIDER_TRANSACTION_MODE_SQL} from './admin-provider-installer.mjs';
 const ready={readOnly:true,credentialAvailable:true,functionMetadataObserved:true,functionAuthSettingKnown:true,functionImportMapSettingKnown:true,functionSourceIdentityObserved:true,offlinePackageCompatible:true,schemaMetadataObserved:true,nativeMembershipTablesObserved:true,nativeSessionGuardsObserved:true,nativeCloudPolicyMarkersObserved:true,adapterRpcInventoryAbsent:true,productAuditColumnsAbsent:true,legacyAuditTableObserved:true,migrationHistoryPresent:true,migrationHistoryShapeCompatible:true,migrationTargetVersionChecked:true,simulatorBaselineHistoryChecked:true,simulatorBaselineUntracked:true,adapterRpcInventoryPartial:false,productAuditColumnsPartial:false,migrationTargetVersionPresent:false,simulatorBaselineHistoryPartial:false,simulatorBaselineVersionsPresent:false,simulatorBaselineNameMismatch:false};
 test('installer accepts only verified first install with explicitly preserved manual baseline',()=>{
  installerGate(ready);
@@ -47,7 +47,7 @@ test('actual release preflight rejects filtered generic cleanup visibility befor
   if(url.hostname==='api.github.com')return Response.json({commit:{sha}});
   if(init.method==='GET'&&url.pathname.endsWith('/functions/hb-admin-accounts'))return Response.json({id:'synthetic-function-id',slug:'hb-admin-accounts',name:'hb-admin-accounts',version:1,status:'ACTIVE',verify_jwt:false,import_map:false,ezbr_sha256:'b'.repeat(64)});
   assert.equal(init.method,'POST');const body=JSON.parse(init.body);
-  if(url.pathname.endsWith('/database/query')){assert.deepEqual(body,{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:false,disable_statement_timeout:false});return Response.json([{cleanup_visible:false}]);}
+  if(url.pathname.endsWith('/database/query')){if(body.query===PROVIDER_TRANSACTION_MODE_SQL)return Response.json([{transaction_read_only:false,default_transaction_read_only:false,in_recovery:false}]);assert.deepEqual(body,{query:SYNTHETIC_CLEANUP_VISIBILITY_SQL,read_only:false,disable_statement_timeout:false});return Response.json([{cleanup_visible:false}]);}
   assert.ok(url.pathname.endsWith('/database/query/read-only'));
   if(body.query===ACCOUNT_PROVIDER_INVENTORY_SQL)return Response.json([{inventory:{tables:['product_accounts','verified_sessions','admin_operations'].map(label=>({label,present:true,rowLevelSecurity:true})),functions:['native_private_guard','native_public_guard','admin_capabilities','admin_account','admin_accounts','admin_sessions','admin_revoke'].map(label=>({label,present:!label.startsWith('admin_'),adminOnly:label.startsWith('admin_'),serviceRoleExecute:false,anonExecute:false,authenticatedExecute:false,definitionHash:label.startsWith('admin_')?null:'c'.repeat(32)})),auditColumns:['product_id','target_session_id','affected_sessions'].map(label=>({label,present:false})),policyMarkers:['cloud_projects','cloud_revisions'].map(label=>({label,present:true,restrictive:true,sessionGuardReferenced:true}))}}]);
   if(body.query===ACCOUNT_MIGRATION_HISTORY_SQL)return Response.json([{history:{present:true,ordinaryTable:true,versionTextNotNull:true,statementsTextArray:true,nameText:true,versionPrimaryKey:true,unsupportedRequiredColumns:false}}]);
@@ -56,7 +56,7 @@ test('actual release preflight rejects filtered generic cleanup visibility befor
  };
  await assert.rejects(executeProviderInstaller({token:'synthetic',githubToken:'synthetic',sha,ref:'refs/heads/main',repository:'HephzibahBehulahHQ/AdigunControl',confirmation:'INSTALL VERIFIED SIMULATOR SIGNOUT',rootDirectory:tempDirectory,tempDirectory,supabaseCli:path.join(tempDirectory,'unused-cli'),fetcher,run:async()=>assert.fail('CLI must not run')}),error=>error.installReceipt.error==='SYNTHETIC_CLEANUP_VISIBILITY_UNCONFIRMED'&&error.installReceipt.providerWrites===false&&error.installReceipt.migrationAttempted===false);
  assert.equal(calls.some(({url})=>url.pathname.includes('/auth/')||url.pathname.endsWith('/api-keys')),false);
- assert.ok(calls.filter(({url})=>url.pathname.endsWith('/database/query')).every(({init})=>JSON.parse(init.body).query===SYNTHETIC_CLEANUP_VISIBILITY_SQL));
+ assert.ok(calls.filter(({url})=>url.pathname.endsWith('/database/query')).every(({init})=>JSON.parse(init.body).query===SYNTHETIC_CLEANUP_VISIBILITY_SQL||JSON.parse(init.body).query===PROVIDER_TRANSACTION_MODE_SQL));
  assert.doesNotMatch(SYNTHETIC_CLEANUP_VISIBILITY_SQL,/\bfrom\s+(?:auth\.|public\.|adigun_simulator_private\.)/i);
 });
 
@@ -69,4 +69,13 @@ test('provider diagnostic emits only fixed HTTP, SQLSTATE and classifiers, never
  assert.equal(boundedProviderDiagnostic(400,JSON.stringify({message:'ERROR: 42703: '+hidden})).providerFailureClass,'undefined_column');
  const clients=installerClients({token:'synthetic',fetcher:async()=>new Response(JSON.stringify({message:'ERROR: 42501: permission denied for schema '+hidden}),{status:400})});
  await assert.rejects(clients.management('/database/query',{method:'POST',body:{query:'synthetic',read_only:false}}),error=>error.providerDiagnostic.providerSqlState==='42501'&&error.providerDiagnostic.providerFailureClass==='schema_permission_denied'&&!JSON.stringify(error).includes(hidden));
+});
+
+test('transaction-mode preflight exposes only booleans and stops before writes for readonly/default/recovery',async()=>{
+ for(const field of ['transaction_read_only','default_transaction_read_only','in_recovery']){
+  let calls=0;await assert.rejects(verifyProviderTransactionMode(async(endpoint,options)=>{calls++;assert.equal(endpoint,'/database/query');assert.deepEqual(options.body,{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false});return [{transaction_read_only:false,default_transaction_read_only:false,in_recovery:false,[field]:true}];}),error=>error.safeProviderInstallCode==='PROVIDER_READ_ONLY_OR_RECOVERY'&&Object.values(error.providerMode).some(Boolean));assert.equal(calls,1);
+ }
+ assert.deepEqual(await verifyProviderTransactionMode(async()=>[{transaction_read_only:false,default_transaction_read_only:false,in_recovery:false}]),{providerTransactionReadOnly:false,providerDefaultReadOnly:false,providerInRecovery:false});
+ await assert.rejects(verifyProviderTransactionMode(async()=>[{}]),/PROVIDER_TRANSACTION_MODE_UNCONFIRMED/);
+ assert.doesNotMatch(PROVIDER_TRANSACTION_MODE_SQL,/set |begin|alter|update|insert|delete/i);
 });
