@@ -16,7 +16,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.confirmation == 'INSPECT ACCOUNT PROVIDER'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: cloudflare-production
+    environment: supabase
     steps:
       - uses: actions/checkout@v4
         with:

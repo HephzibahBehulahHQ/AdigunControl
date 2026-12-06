@@ -1,6 +1,6 @@
 # Read-only account-provider readiness
 
-Manual main-only workflow using the existing `SUPABASE_ACCESS_TOKEN` environment secret. Missing credentials produce an explicit bounded unavailable receipt before any provider request. This is a management access token, not a project publishable/service-role API key or an AI token. No billing/subscription change or extra package is required.
+Manual main-only workflow using the existing `SUPABASE_ACCESS_TOKEN` secret in the owner-configured GitHub environment named `supabase`. Cloudflare publishers keep their separate `cloudflare-production` environment. Missing credentials produce an explicit bounded unavailable receipt before any provider request. This is a management access token, not a project publishable/service-role API key or an AI token. No billing/subscription change or extra package is required.
 
 The inspector has one fixed existing project and account Edge Function. It performs only:
 
