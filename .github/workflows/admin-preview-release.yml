@@ -1,0 +1,44 @@
+name: Publish protected Admin preview
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type DEPLOY ADMIN PREVIEW to activate the tested main commit on the existing protected preview only
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: adigun-control-protected-preview-release
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'DEPLOY ADMIN PREVIEW'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloudflare-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate private routes, roles and release gates
+        run: node --test platform/*.test.mjs
+      - name: Build exact-source Admin assets
+        run: node platform/build.mjs
+      - name: Install exact reviewed Wrangler outside the repository
+        run: |
+          umask 077
+          if ! npm install --prefix "$RUNNER_TEMP/admin-release-tools" --no-audit --no-fund --save-exact wrangler@4.158.0 > "$RUNNER_TEMP/admin-release-tools-install.log" 2>&1; then
+            echo 'Pinned Admin preview tools could not be installed.'
+            exit 1
+          fi
+      - name: Validate and activate the existing protected preview only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ADMIN_PREVIEW_CONFIRMATION: ${{ inputs.confirmation }}
+          ADMIN_WRANGLER_CLI: ${{ runner.temp }}/admin-release-tools/node_modules/wrangler/bin/wrangler.js
+        run: node platform/admin-preview-release.mjs
