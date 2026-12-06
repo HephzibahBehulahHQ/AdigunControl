@@ -92,6 +92,33 @@ async function containerState(config, profile, settings, request) {
   const [application]=matches.values();
   return {sourceName:state(application.name===expectedName),workerDerivedNameMatches:application.name===derivedName,namespace:'matches',schedulingPolicy:state(application.scheduling_policy===declared.scheduling_policy),identityPresent:true,identityMatchesNamespace:state(application.id===sandbox.namespace_id)};
 }
+function activeContainerMetadataReuse(config, profile, settings, version, application) {
+  // Wrangler4.158 copies this active-version metadata verbatim for --containers-rollout=none.
+  // Missing image metadata cannot be replaced with a source Dockerfile or inferred from an app name.
+  const declared=config.containers;
+  const active=version?.resources?.script_runtime?.containers;
+  const denied=reason=>({reusable:false,reason});
+  if(!Array.isArray(declared)||declared.length!==1)return denied('unexpected-source-container-shape');
+  if(!Array.isArray(active))return denied('runtime-containers-not-returned');
+  if(active.length!==1)return denied('unexpected-active-container-shape');
+  const [expected]=declared,[container]=active;
+  if(expected?.class_name!=='Sandbox'||expected.name!==profile.sandbox||container?.class_name!=='Sandbox'||container.name!==expected.name)return denied('active-container-identity-different');
+  const images=container.images;
+  if(!images||typeof images!=='object'||Array.isArray(images))return denied('runtime-images-not-returned');
+  const names=Object.keys(expected.images||{}).sort(),actualNames=Object.keys(images).sort();
+  if(!names.length||names.join('\0')!==actualNames.join('\0'))return denied('active-image-names-different');
+  if(!actualNames.every(name=>typeof images[name]==='string'&&images[name].length>0&&images[name].length<=4096&&!/[\s\u0000-\u001f\u007f]/.test(images[name])))return denied('invalid-active-image-reference');
+  const live=settings.bindings.filter(binding=>binding.name==='Sandbox');
+  const versionBindings=version.resources.bindings;
+  if(live.length!==1||!Array.isArray(versionBindings))return denied('version-namespace-not-confirmed');
+  const activeBindings=versionBindings.filter(binding=>binding.name==='Sandbox');
+  if(activeBindings.length!==1)return denied('ambiguous-version-namespace');
+  const binding=activeBindings[0];
+  if(live[0].type!=='durable_object_namespace'||live[0].class_name!=='Sandbox'||binding.type!=='durable_object_namespace'||binding.class_name!=='Sandbox'||!namespaceId.test(binding.namespace_id||'')||binding.namespace_id!==live[0].namespace_id)return denied('version-namespace-different');
+  if(binding.script_name!=null&&binding.script_name!==profile.name)return denied('version-namespace-different');
+  if(!(application.sourceName==='matches'&&application.namespace==='matches'&&application.schedulingPolicy==='matches'&&application.identityPresent===true&&application.identityMatchesNamespace==='matches'))return denied('container-application-not-confirmed');
+  return {reusable:true,reason:'matching-active-metadata'};
+}
 export async function inspectAdminDeployment({config,token,fetcher=fetch,proposedProfiles=false}) {
   const account=config?.account_id;
   if(!namespaceId.test(account||'')||!token)throw Error('Existing Cloudflare account credentials are required');
@@ -118,12 +145,16 @@ export async function inspectAdminDeployment({config,token,fetcher=fetch,propose
     report.assetRouting=assetState(proposed,version);
     report.migrationTag=migrationState(proposed,script,version);
     report.containerApplication=container;
-    report.sourceProfileCompatible=report.bindingProfileCompatible&&report.sourceAssetAccessGuard==='enabled'&&report.assetRouting==='matches'&&report.migrationTag==='matches'&&container.sourceName==='matches'&&container.namespace==='matches'&&container.schedulingPolicy==='matches'&&container.identityPresent&&container.identityMatchesNamespace==='matches';
+    const reuse=activeContainerMetadataReuse(proposed,profile,settings,version,container);
+    report.activeContainerMetadataReusable=reuse.reusable;
+    report.activeContainerMetadataReuseReason=reuse.reason;
+    report.sourceProfileCompatible=report.bindingProfileCompatible&&report.activeContainerMetadataReusable&&report.sourceAssetAccessGuard==='enabled'&&report.assetRouting==='matches'&&report.migrationTag==='matches'&&container.sourceName==='matches'&&container.namespace==='matches'&&container.schedulingPolicy==='matches'&&container.identityPresent&&container.identityMatchesNamespace==='matches';
     let boundary;
     try {boundary=await fetcher('https://'+profile.host+'/',{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000)});}catch{}
     let login=false;try{const location=new URL(boundary?.headers.get('location')||'', 'https://'+profile.host);login=[302,303,307,308].includes(boundary?.status)&&location.hostname===expectedLogin;}catch{}
     report.unauthenticatedBoundary=login?'Access redirect observed':[401,403].includes(boundary?.status)?'Request denied':notConfirmed;
     report.remainingChecks=['Protected preview with authenticated owner acceptance'];
+    if(!report.activeContainerMetadataReusable)report.remainingChecks.unshift('Active Container image-reference metadata reuse');
     if(report.assetRouting!== 'matches')report.remainingChecks.unshift('Active-version asset routing');
     if(report.migrationTag!== 'matches')report.remainingChecks.unshift('Source migration history parity');
     if(!report.sourceProfileCompatible)report.remainingChecks.unshift('Source profile and existing resource parity');
