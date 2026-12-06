@@ -1,0 +1,16 @@
+# Prepare-only private provider packet handoff
+
+This workflow transports an immutable private installation packet without placing its plaintext in this public repository. It cannot contact Supabase, run SQL, deploy a function, read provider secrets or change accounts. A successful receipt means **PREPARED**, never cloud-staged or installed.
+
+1. Dispatch the manual main-only workflow with its exact prepare confirmation. It creates a fresh3072-bit RSA recipient. The private key remains mode600 in a mode700 private runner directory.
+2. Download the public recipient artifact for that exact trusted workflow run/attempt. It contains only the public key and context: current public controller SHA, run/attempt, random nonce, key fingerprint and expected canonical packet hash. Verify the run belongs to this repository/current reviewed source before use.
+3. The root agent locally seals the actual private canonical file using `node platform/admin-provider-private-handoff.mjs seal PRIVATE_SOURCE RECIPIENT_JSON NEW_CIPHERTEXT_JSON`. The helper requires the exact pinned hash, encrypts with AES256-GCM and wraps its random key with RSA-OAEP-SHA256. Payloads are padded to65536bytes. This command never prints plaintext.
+4. The root agent creates its own ephemeral branch `codex/provider-packet-RUN_ID-ATTEMPT` and writes only the encrypted JSON to `handoff/provider-packet.json`. No plaintext SQL, keys, provider metadata, credentials or account data may be committed. The job has contents:read only and polls only that fixed branch/path through GitHub GET.
+5. The job requires matching source/run/attempt/nonce/fingerprint context, authenticated ciphertext and the exact canonical hash after decryption. It saves plaintext only mode600 in the private runner directory and deletes its private-key file after reception or failure. Public logs contain only bounded receipts/errors; the only uploaded artifact is the public recipient.
+6. The root agent removes only its owned ephemeral ciphertext branch when finished. Do not copy private runner files into artifacts. Failed or restarted jobs need a fresh recipient/handshake; old ciphertext cannot be replayed into another run/attempt/key.
+
+The prepare workflow ends without applying anything. A future source-reviewed installer can consume the private bytes in the same live job after fresh provider metadata/history gates; it must not attempt to retrieve plaintext from an earlier completed runner. No Supabase management credential is mapped into this prepare-only workflow.
+
+A verified global migration-history table does not prove a particular independent product uses it. The additional read-only preflight checks that product's fixed baseline version/name metadata. If baseline tracking is absent, partial or mismatched, the installer must stop for a technical decision, without inventing history or copying another product's process.
+
+Public tests exercise synthetic transport fixtures; separate local private acceptance verified byte-for-byte recovery of the actual canonical packet without copying its source into public tests. Provider installation/hosted tests are not performed by this transport. Any later hosted mutations must target newly created synthetic identities only; real Owner protection remains covered by local/unit tests rather than live Owner revocation attempts.

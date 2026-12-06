@@ -1,0 +1,42 @@
+name: Prepare encrypted private provider packet (no writes)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type PREPARE PRIVATE PROVIDER PACKET; ciphertext transport only, no migration or deployment
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: adigun-control-private-provider-packet
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'PREPARE PRIVATE PROVIDER PACKET'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ADMIN_HANDOFF_CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate encryption-only transport
+        run: node --test platform/admin-provider-private-handoff.test.mjs platform/admin-provider-handoff-job.test.mjs
+      - name: Generate this job's ephemeral recipient
+        run: node platform/admin-provider-handoff-job.mjs init
+      - name: Publish only public recipient key and run context
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-packet-recipient-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-provider-handoff/recipient.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Wait for ciphertext and prepare private exact-hash packet
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node platform/admin-provider-handoff-job.mjs await
