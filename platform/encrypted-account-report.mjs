@@ -58,13 +58,16 @@ async function boundedResponse(response){
  catch{await reader.cancel().catch(()=>{});throw Error('PROVIDER_READ_UNAVAILABLE');}
 }
 export async function collectReport(request,{token,fetcher=fetch}={}){
- const report={version:1,project:PROJECT,source:request.sourceSha,status:'unavailable',accounts:[],audit:{status:'not_requested',events:[]}};
+ const report={version:1,project:PROJECT,source:request.sourceSha,status:'unavailable',reason:'credential_unavailable',accounts:[],audit:{status:'not_requested',events:[]}};
  if(typeof token!=='string'||!token.trim())return report;
+ let failure='provider_visibility_unavailable';
  const query=async sql=>boundedResponse(await fetcher(`https://api.supabase.com/v1/projects/${PROJECT}/database/query/read-only`,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json',accept:'application/json'},body:JSON.stringify({query:sql,disable_statement_timeout:false}),redirect:'error',signal:AbortSignal.timeout(30000)}));
  try{
   const rows=await query(VISIBILITY_SQL);if(!Array.isArray(rows)||rows.length!==1)throw Error();
   const visibility=rows[0]?.visibility;
-  if(visibility?.role!=='supabase_read_only_user'||visibility.readOnly!==true||visibility.authUsage!==true||visibility.usersPresent!==true||visibility.usersSelect!==true||visibility.usersRlsActive!==false||visibility.usersColumns!==true)return report;
+  failure='auth_visibility_unproven';
+  if(visibility?.role!=='supabase_read_only_user'||visibility.readOnly!==true||visibility.authUsage!==true||visibility.usersPresent!==true||visibility.usersSelect!==true||visibility.usersRlsActive!==false||visibility.usersColumns!==true)return {...report,reason:failure};
+  failure='targeted_auth_read_unavailable';
   const records=await query(usersQuery(request));if(!Array.isArray(records)||records.length>2)throw Error();
   const seen=new Set();
   const accounts=records.map(record=>{
@@ -72,7 +75,7 @@ export async function collectReport(request,{token,fetcher=fetch}={}){
    const index=request.selectors.indexOf(fingerprintEmail(record.email,request.nonce));if(index<0||seen.has(index))throw Error();seen.add(index);
    return {label:'account_'+(index+1),email:record.email,id:record.id,createdAt:timestamp(record.created_at),emailConfirmedAt:timestamp(record.email_confirmed_at),lastSignInAt:timestamp(record.last_sign_in_at),anonymous:record.is_anonymous,bannedUntil:timestamp(record.banned_until),canonicalProvider:providers.has(record.provider)?record.provider:'unknown'};
   });
-  report.accounts=accounts;report.status='complete';
+  report.accounts=accounts;report.status='complete';delete report.reason;
   if(request.includeAudit){
    report.audit={status:'unavailable',events:[]};
    if(visibility.auditPresent===true&&visibility.auditSelect===true&&visibility.auditRlsActive===false&&visibility.auditColumns===true){
@@ -80,7 +83,7 @@ export async function collectReport(request,{token,fetcher=fetch}={}){
    }
   }
   return report;
- }catch{return {...report,status:'unavailable',accounts:[],audit:{status:request.includeAudit?'unavailable':'not_requested',events:[]}};}
+ }catch{return {...report,status:'unavailable',reason:failure,accounts:[],audit:{status:request.includeAudit?'unavailable':'not_requested',events:[]}};}
 }
 export function reportAAD({nonce,sourceSha,keyFingerprint}){
  if(!hex.test(nonce||'')||!/^[a-f0-9]{40}$/.test(sourceSha||'')||!hex.test(keyFingerprint||''))reject();

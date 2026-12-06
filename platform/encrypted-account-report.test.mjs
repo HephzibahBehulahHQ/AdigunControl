@@ -27,7 +27,7 @@ test('only the fixed dedicated readonly endpoint and fixed bounded SELECTs are u
 });
 test('unknown execution role or effective RLS/privilege uncertainty never produces an absence claim or targets query',async()=>{
  for(const change of [{role:'postgres'},{role:'unknown'},{readOnly:false},{usersSelect:false},{usersRlsActive:true},{usersRlsActive:null},{usersPresent:false},{usersColumns:false},{authUsage:false}]){
-  const mock=provider([[{visibility:{...visibility,...change}}]]);const report=await collectReport(base(),{token:'synthetic',fetcher:mock.fetcher});assert.equal(report.status,'unavailable');assert.deepEqual(report.accounts,[]);assert.equal(mock.calls.length,1);
+  const mock=provider([[{visibility:{...visibility,...change}}]]);const report=await collectReport(base(),{token:'synthetic',fetcher:mock.fetcher});assert.equal(report.status,'unavailable');assert.equal(report.reason,'auth_visibility_unproven');assert.deepEqual(report.accounts,[]);assert.equal(mock.calls.length,1);
  }
  assert.match(VISIBILITY_SQL,/has_table_privilege/);assert.match(VISIBILITY_SQL,/row_security_active/);
 });
@@ -58,4 +58,22 @@ test('wrong key, wrong nonce/source and ciphertext/tag/wrapped-key tampering fai
  const request=base(),envelope=encryptReport({status:'complete',accounts:[]},request),other=generateKeyPairSync('rsa',{modulusLength:3072});
  assert.throws(()=>decrypt(envelope,request,other.privateKey));assert.throws(()=>decrypt(envelope,{...request,nonce:'c'.repeat(64)}));assert.throws(()=>decrypt(envelope,{...request,sourceSha:'d'.repeat(40)}));assert.throws(()=>decrypt(envelope,{...request,keyFingerprint:'e'.repeat(64)}));
  for(const field of ['ciphertext','tag','wrappedKey']){const bytes=Buffer.from(envelope[field],'base64');bytes[0]^=1;assert.throws(()=>decrypt({...envelope,[field]:bytes.toString('base64')},request));}
+});
+
+test('manual workflow is main-only, minimal permission, secret isolated, ciphertext-only one-day retention',async()=>{
+ const {readFile}=await import('node:fs/promises');const source=await readFile(new URL('../.github/workflows/encrypted-owner-account-report.yml',import.meta.url),'utf8');
+ assert.match(source,/workflow_dispatch:/);assert.doesNotMatch(source,/pull_request_target:|schedule:|^  push:/m);assert.match(source,/github.ref == 'refs\/heads\/main'/);assert.match(source,/environment: supabase/);assert.match(source,/contents: read/);assert.doesNotMatch(source,/contents: write|id-token: write|actions: write/);
+ assert.match(source,/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets.SUPABASE_ACCESS_TOKEN \}\}/);assert.match(source,/retention-days: 1/);assert.match(source,/compression-level: 0/);assert.match(source,/path: \$\{\{ steps.encrypted.outputs.artifact_path \}\}/);assert.doesNotMatch(source,/path:.*\*|curl|supabase functions deploy|database\/query['"]|private_key:/);
+});
+test('CLI without a credential writes only padded ciphertext and a public receipt with no account flags',async()=>{
+ const fs=await import('node:fs/promises'),os=await import('node:os'),path=await import('node:path'),{execFile}=await import('node:child_process'),{promisify}=await import('node:util');
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'encrypted-report-test-'));
+ try{
+  const output=path.join(directory,'outputs');
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,[new URL('./encrypted-account-report.mjs',import.meta.url).pathname],{env:{PATH:process.env.PATH,GITHUB_REPOSITORY:'HephzibahBehulahHQ/AdigunControl',GITHUB_REF:'refs/heads/main',GITHUB_SHA:sourceSha,RUNNER_TEMP:directory,GITHUB_OUTPUT:output,ACCOUNT_REPORT_CONFIRMATION:'ENCRYPT OWNER ACCOUNT REPORT',ACCOUNT_REPORT_SELECTOR_1:base().selectors[0],ACCOUNT_REPORT_NONCE:nonce,ACCOUNT_REPORT_PUBLIC_KEY:pem,ACCOUNT_REPORT_AUDIT:'true'}});
+  assert.equal(stderr,'');const receipt=JSON.parse(stdout);assert.deepEqual(Object.keys(receipt).sort(),['version','encryptedReportPrepared','source','keyFingerprint','ciphertextSHA256'].sort());
+  const filename=(await fs.readFile(output,'utf8')).trim().split('=')[1];assert.equal(path.basename(filename),'owner-account-report.enc.json');const envelope=JSON.parse(await fs.readFile(filename,'utf8'));assert.equal(decrypt(envelope,base()).status,'unavailable');
+  assert.equal(Buffer.from(envelope.ciphertext,'base64').length,PADDED_BYTES);assert.equal(stdout.includes(email),false);assert.equal(stdout.includes('unavailable'),false);
+  const children=await fs.readdir(path.dirname(filename));assert.deepEqual(children,['owner-account-report.enc.json']);
+ }finally{await fs.rm(directory,{recursive:true,force:true});}
 });
