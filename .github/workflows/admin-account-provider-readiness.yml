@@ -1,0 +1,33 @@
+name: Inspect existing account provider metadata (read only)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type INSPECT ACCOUNT PROVIDER for fixed metadata only; no users, secrets, database writes or deploys
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: adigun-control-account-provider-readiness
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'INSPECT ACCOUNT PROVIDER'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate read-only metadata boundaries
+        run: node --test platform/admin-account-provider-readiness.test.mjs
+      - name: Read existing fixed provider metadata only
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ADMIN_ACCOUNT_INSPECTION_CONFIRMATION: ${{ inputs.confirmation }}
+        run: node platform/admin-account-provider-readiness.mjs
