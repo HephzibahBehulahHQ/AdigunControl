@@ -12,7 +12,7 @@ import {adminReleaseEvidence} from './admin-preview-release.mjs';
 const PROJECT='vnckoocsookbaqalybje',FUNCTION='hb-admin-accounts',REPO='HephzibahBehulahHQ/AdigunControl';
 const fail=code=>{throw Object.assign(Error(code),{safeProviderInstallCode:code});};
 const requireGate=(value,code)=>{if(!value)fail(code);};
-const sqlStates=new Set(['42501','42601','42703','42P01','42883','42804','42710','23505','23514','55000','55P03','57014','25P02','25006','0A000','P0001','XX000']);
+const sqlStates=new Set(['42501','42601','42703','42P01','42883','42804','42710','23505','23514','55000','55P03','57014','25P02','25006','0A000','P0001','XX000','P9601','P9602']);
 export function boundedProviderDiagnostic(status,body){
  let data;try{data=JSON.parse(body);}catch{}
  const text=[data?.message,data?.msg,data?.error?.message,typeof data?.error==='string'?data.error:null,!data&&typeof body==='string'?body:null].filter(value=>typeof value==='string').join(' ').slice(0,32768);
@@ -29,7 +29,7 @@ async function responseBytes(response,limit=256*1024){
 export function installerClients({token,fetcher=fetch}){
  requireGate(typeof token==='string'&&token.trim(),'PROVIDER_CREDENTIAL_UNAVAILABLE');
  const management=async(endpoint,{method='GET',body,binary=false}={})=>{
-  const allowed=method==='GET'&&['/functions/'+FUNCTION,'/functions/'+FUNCTION+'/body','/api-keys'].includes(endpoint)||method==='POST'&&['/database/query','/database/query/read-only'].includes(endpoint);
+  const allowed=method==='GET'&&['/functions/'+FUNCTION,'/functions/'+FUNCTION+'/body','/api-keys','/jit-access','/database/jit'].includes(endpoint)||method==='POST'&&['/database/query','/database/query/read-only'].includes(endpoint);
   requireGate(allowed,'PROVIDER_ENDPOINT_REJECTED');
   const response=await fetcher('https://api.supabase.com/v1/projects/'+PROJECT+endpoint,{method,headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(90000)});
   if(!response.ok){
@@ -79,11 +79,26 @@ export async function readWriteProbeMetadata(management){
   const row=rows[0];return {...result,providerReadWriteProbeObserved:true,providerExplicitReadWriteIntentObserved:row.transaction_read_write&&row.primary_not_recovery,providerWriterSchemaCreate:row.schema_create,providerWriterNativeSchemaUsage:row.native_schema_usage,providerWriterAuditOwner:row.audit_owner_capable,providerIsRestrictedReadOnlyRole:row.is_supabase_read_only_role};
  }catch(error){const diagnostic=error.providerDiagnostic;if(Number.isInteger(diagnostic?.providerHttpStatus)&&diagnostic.providerHttpStatus>=100&&diagnostic.providerHttpStatus<=599)result.providerReadWriteProbeHttpStatus=diagnostic.providerHttpStatus;if(sqlStates.has(diagnostic?.providerSqlState))result.providerReadWriteProbeSqlState=diagnostic.providerSqlState;return result;}
 }
+export const PROVIDER_DO_CAPABILITY_PROBE_SQL="do $fixed_writer_probe$ begin if pg_catalog.current_setting('transaction_read_only')='off' and not pg_catalog.pg_is_in_recovery() and current_user<>'supabase_read_only_user' and pg_catalog.has_schema_privilege(current_user,'public','CREATE') and pg_catalog.has_schema_privilege(current_user,'adigun_simulator_private','USAGE') and exists(select 1 from pg_catalog.pg_class relation where relation.oid=pg_catalog.to_regclass('public.hb_admin_operations') and pg_catalog.pg_has_role(current_user,relation.relowner,'USAGE')) then raise exception using errcode='P9601',message='Fixed metadata capability marker';else raise exception using errcode='P9602',message='Fixed metadata capability marker';end if;end $fixed_writer_probe$;";
+export async function doCapabilityProbeMetadata(management){
+ const result={providerDoProbeObserved:false,providerDoWriterCapable:null,providerDoProbeHttpStatus:null,providerDoProbeSqlState:null};
+ try{await management('/database/query',{method:'POST',body:{query:PROVIDER_DO_CAPABILITY_PROBE_SQL,read_only:false,disable_statement_timeout:false}});}
+ catch(error){const diagnostic=error.providerDiagnostic,code=diagnostic?.providerSqlState;if(sqlStates.has(code))result.providerDoProbeSqlState=code;if(Number.isInteger(diagnostic?.providerHttpStatus)&&diagnostic.providerHttpStatus>=100&&diagnostic.providerHttpStatus<=599)result.providerDoProbeHttpStatus=diagnostic.providerHttpStatus;if(code==='P9601'||code==='P9602'){result.providerDoProbeObserved=true;result.providerDoWriterCapable=code==='P9601';}}return result;
+}
+export async function existingJitMetadata(management,now=Date.now()){
+ const result={providerJitConfigurationObserved:false,providerJitEnabled:null,providerJitApplied:null,providerJitOwnMappingObserved:false,providerJitPostgresMappingPresent:null,providerJitPostgresMappingUnexpired:null,providerJitPostgresBranchesOnly:null};
+ try{
+  const config=await management('/jit-access');if(!config||!['enabled','disabled','unavailable'].includes(config.state))return result;result.providerJitConfigurationObserved=true;result.providerJitEnabled=config.state==='enabled';if(typeof config.appliedSuccessfully==='boolean')result.providerJitApplied=config.appliedSuccessfully;
+  if(result.providerJitEnabled!==true||result.providerJitApplied!==true)return result;
+  try{const mapping=await management('/database/jit');if(!Array.isArray(mapping?.user_roles))return result;const postgres=mapping.user_roles.filter(row=>row?.role==='postgres');if(postgres.length>1)return result;result.providerJitOwnMappingObserved=true;result.providerJitPostgresMappingPresent=postgres.length===1;if(!postgres.length){result.providerJitPostgresMappingUnexpired=false;return result;}const row=postgres[0];if(typeof row.expires_at==='number'&&Number.isFinite(row.expires_at))result.providerJitPostgresMappingUnexpired=row.expires_at>now/1000;if(typeof row.branches_only==='boolean')result.providerJitPostgresBranchesOnly=row.branches_only;}
+  catch(error){if(error.providerDiagnostic?.providerHttpStatus===406){result.providerJitOwnMappingObserved=true;result.providerJitPostgresMappingPresent=false;result.providerJitPostgresMappingUnexpired=false;}}
+ }catch{}return result;
+}
 export async function verifyProviderTransactionMode(management){
  const rows=await management('/database/query',{method:'POST',body:{query:PROVIDER_TRANSACTION_MODE_SQL,read_only:false,disable_statement_timeout:false}});
  requireGate(Array.isArray(rows)&&rows.length===1&&['transaction_read_only','default_transaction_read_only','in_recovery'].every(key=>typeof rows[0][key]==='boolean'),'PROVIDER_TRANSACTION_MODE_UNCONFIRMED');
  const mode={providerTransactionReadOnly:rows[0].transaction_read_only,providerDefaultReadOnly:rows[0].default_transaction_read_only,providerInRecovery:rows[0].in_recovery};
- if(Object.values(mode).some(Boolean)){Object.assign(mode,await readOnlyCauseMetadata(management));if(mode.providerInRecovery===false&&mode.providerReadOnlySettingSource==='user'&&mode.providerRoleReadOnlySetting===true&&mode.providerDatabaseReadOnlySetting===false&&mode.providerDatabaseRoleReadOnlySetting===false&&Number.isSafeInteger(mode.providerDatabaseSizeMiB)&&mode.providerDatabaseSizeMiB>0&&mode.providerDatabaseSizeMiB<=64)Object.assign(mode,await readWriteProbeMetadata(management));const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
+ if(Object.values(mode).some(Boolean)){Object.assign(mode,await readOnlyCauseMetadata(management));if(mode.providerInRecovery===false&&mode.providerReadOnlySettingSource==='user'&&mode.providerRoleReadOnlySetting===true&&mode.providerDatabaseReadOnlySetting===false&&mode.providerDatabaseRoleReadOnlySetting===false&&Number.isSafeInteger(mode.providerDatabaseSizeMiB)&&mode.providerDatabaseSizeMiB>0&&mode.providerDatabaseSizeMiB<=64)Object.assign(mode,await readWriteProbeMetadata(management));Object.assign(mode,await doCapabilityProbeMetadata(management),await existingJitMetadata(management));const error=Object.assign(Error('PROVIDER_READ_ONLY_OR_RECOVERY'),{safeProviderInstallCode:'PROVIDER_READ_ONLY_OR_RECOVERY',providerMode:mode});throw error;}return mode;
 }
 async function capture({token,fetcher,directory}){
  const evidence={};await fs.mkdir(directory,{mode:0o700});
