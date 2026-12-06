@@ -51,7 +51,7 @@ async function read(path, options = {}) {
     return result;
   }
   catch (error) {
-    if (error.status === 401) expireSession();
+    if (generation === requestGeneration && error.status === 401) expireSession();
     throw error;
   }
 }

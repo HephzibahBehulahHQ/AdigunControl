@@ -106,11 +106,12 @@ export function createAccountsWorkspace({read,getSession,onFeedback=()=>{}}){
    submitting=true;submit.disabled=true;cancel.disabled=true;
    try{const payload={product:item.product,user_id:item.account.id,action:item.action,request_id:item.requestId,confirmation:input.value,reason:reason.value.trim()};if(item.sessionId)payload.session_id=item.sessionId;
     const response=await read(query(),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});
+    if(!current(item.generation))return;
     if(response.status!=='succeeded'||response.product!==undefined&&response.product!==item.product)throw Error('Unconfirmed operation');
     dialog.close();pending=null;onFeedback([response.message,response.revoked_sessions!==undefined?'Product sessions revoked: '+response.revoked_sessions:'',response.audit_warning,'Request '+item.requestId].filter(Boolean).join(' '));
     await loadUsers();if(item.action.startsWith('sign_out')&&current(item.generation))await loadSessions(item.account);
-   }catch{unconfirmed.set(item.requestId,item);error.textContent='The outcome is unconfirmed for request '+item.requestId+'. Review the account action audit before another attempt. No automatic retry will run.';submit.hidden=true;}
-   finally{submitting=false;cancel.disabled=false;render();}
+   }catch{if(!current(item.generation))return;unconfirmed.set(item.requestId,item);error.textContent='The outcome is unconfirmed for request '+item.requestId+'. Review the account action audit before another attempt. No automatic retry will run.';submit.hidden=true;}
+   finally{if(current(item.generation)){submitting=false;cancel.disabled=false;render();}}
   });dialog.showModal();
  }
  function render(){
@@ -139,5 +140,5 @@ export function createAccountsWorkspace({read,getSession,onFeedback=()=>{}}){
   for(const record of auditRows){audit.append(element('p',[date(record.created_at),record.action,record.status,'Request '+record.id,record.target_user_id,record.target_session_id].filter(Boolean).join(' · ')));}host.append(audit);
 
  }
- return {mount(target){host=target;if(!initialised&&permitted()){initialised=true;queueMicrotask(loadConnectors)}render();},refresh(){if(!initialised){initialised=true;return loadConnectors()}generation++;clearSelection();return loadUsers();},reset(){generation++;initialised=false;connectors=[];users=[];clearSelection();pending=null;if(dialog?.open)dialog.close();dialog?.remove();dialog=null;host=null;}};
+ return {mount(target){host=target;if(!initialised&&permitted()){initialised=true;queueMicrotask(loadConnectors)}render();},refresh(){if(!initialised){initialised=true;return loadConnectors()}generation++;clearSelection();return loadUsers();},reset(){generation++;initialised=false;connectors=[];selectedProduct='shared-auth';users=[];usersStatus='not-checked';sourceMessage='';auditRows=[];auditMessage='';search='';page=1;nextPage=null;unconfirmed.clear();clearSelection();pending=null;submitting=false;if(dialog?.open)dialog.close();dialog?.remove();dialog=null;host?.replaceChildren();host=null;}};
 }
