@@ -1,0 +1,68 @@
+name: Encrypted owner account report (read only)
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type ENCRYPT OWNER ACCOUNT REPORT; fixed read-only lookup, no account changes
+        type: string
+        required: true
+      selector_1:
+        description: First salted email SHA-256, 64 lowercase hex characters; never enter an email
+        type: string
+        required: true
+      selector_2:
+        description: Optional second salted email SHA-256; never enter an email
+        type: string
+        required: false
+        default: ''
+      nonce:
+        description: Fresh random 32-byte nonce encoded as 64 lowercase hex characters
+        type: string
+        required: true
+      recipient_public_key:
+        description: Owner RSA public key in SPKI PEM, at least 3072 bits; NEVER enter a private key
+        type: string
+        required: true
+      include_audit:
+        description: Include at most 20 targeted Auth action/time entries if the read-only role can see them
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: adigun-control-encrypted-owner-report
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.ref == 'refs/heads/main' && inputs.confirmation == 'ENCRYPT OWNER ACCOUNT REPORT'
+    runs-on: ubuntu-latest
+    environment: supabase
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate encryption and read-only privacy boundaries
+        run: node --test platform/encrypted-account-report.test.mjs
+      - name: Prepare encrypted report in memory
+        id: encrypted
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          ACCOUNT_REPORT_CONFIRMATION: ${{ inputs.confirmation }}
+          ACCOUNT_REPORT_SELECTOR_1: ${{ inputs.selector_1 }}
+          ACCOUNT_REPORT_SELECTOR_2: ${{ inputs.selector_2 }}
+          ACCOUNT_REPORT_NONCE: ${{ inputs.nonce }}
+          ACCOUNT_REPORT_PUBLIC_KEY: ${{ inputs.recipient_public_key }}
+          ACCOUNT_REPORT_AUDIT: ${{ inputs.include_audit }}
+        run: node platform/encrypted-account-report.mjs
+      - name: Retain ciphertext only for one day
+        uses: actions/upload-artifact@v4
+        with:
+          name: owner-account-report-encrypted
+          path: ${{ steps.encrypted.outputs.artifact_path }}
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
