@@ -13,6 +13,20 @@ export function permittedView(key, role) {
   if (OPERATOR_VIEWS.has(key) && !['Owner', 'Operator'].includes(role)) return 'overview';
   return key;
 }
+// Navigation is presentation only; server authorization remains authoritative.
+export const ADMIN_NAV_GROUPS = Object.freeze([
+  ['Overview', [['overview', 'Overview']]],
+  ['Products & Releases', [['products', 'Products & repositories'], ['releases', 'Release evidence']]],
+  ['People & Access', [['users', 'Users & access']]],
+  ['Security & Protection', [['assets', 'Passive asset checks'], ['siem', 'Observed security events'], ['incidents', 'Access denials']]],
+  ['Content & Publishing', [['content', 'Content & catalogue review']]],
+  ['Administration', [['audit', 'Account action audit'], ['connections', 'Connections & coverage']]]
+].map(([label, items]) => Object.freeze({label, items: Object.freeze(items.map(([view, label]) => Object.freeze({view, label, href: '/#' + view})))})));
+export function navigationForRole(role) {
+  if (!['Owner', 'Operator', 'Viewer'].includes(role)) return [];
+  return ADMIN_NAV_GROUPS.map(group => ({...group, items: group.items.filter(item => permittedView(item.view, role) === item.view)}))
+    .filter(group => group.items.length);
+}
 export function incidentSummary(incident) {
   if (incident?.status !== 'observed') return incident?.status === 'not-configured' ? 'Not connected' : 'Feed unavailable';
   const count = Array.isArray(incident.events) ? incident.events.length : 0;
