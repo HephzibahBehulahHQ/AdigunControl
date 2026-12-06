@@ -1,0 +1,22 @@
+name: Inspect Admin deployment compatibility
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: cloudflare-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test the read-only inspector
+        run: node --test platform/admin-deployment-preflight.test.mjs
+      - name: Inspect known Admin Workers without publishing private values
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node platform/admin-deployment-preflight.mjs
