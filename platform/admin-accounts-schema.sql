@@ -22,3 +22,8 @@ alter table public.hb_admin_operations add column if not exists reason text not 
 alter table public.hb_admin_operations enable row level security;
 revoke all on public.hb_admin_operations from public, anon, authenticated;
 grant select, insert, update on public.hb_admin_operations to service_role;
+
+-- Product adapters must add their own fixed, service-role-only RPCs separately.
+alter table public.hb_admin_operations add column if not exists product_id text not null default 'shared-auth';
+alter table public.hb_admin_operations add column if not exists target_session_id uuid;
+alter table public.hb_admin_operations add column if not exists affected_sessions integer;

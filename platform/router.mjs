@@ -17,7 +17,7 @@ const reply=(status,message)=>new Response(message,{status,headers:{'content-typ
 
 const operationsAssets = new Set([
   '/_hb/operations/index.html', '/_hb/operations/operations.css',
-  '/_hb/operations/operations.js', '/_hb/operations/operations-model.js',
+  '/_hb/operations/operations.js', '/_hb/operations/operations-model.js', '/_hb/operations/operations-accounts.js',
   '/_hb/admin-shell.js', '/_hb/admin-shell.css', '/_hb/admin-cinema/hb-mark.png',
   '/_hb/language-system.js', '/_hb/data/translations/en.json', '/_hb/data/translations/de.json',
   '/_hb/data/translations/yo.json', '/_hb/data/translations/pid.json'
@@ -71,7 +71,7 @@ export function resolveRoute(url){
   if(privateHost&&path==='/api/admin/incidents')return {kind:'admin-incidents',privateHost:true};
   if(privateHost&&path==='/api/admin/approvals')return {kind:'admin-approvals',privateHost:true};
   if(privateHost&&['/api/admin/security','/api/admin/security/session'].includes(path))return {kind:'admin-security',privateHost:true};
-  if(privateHost&&['/api/admin/accounts','/api/admin/accounts/events','/api/admin/accounts/operations'].includes(path))return {kind:'admin-accounts',privateHost:true};
+  if(privateHost&&['/api/admin/accounts','/api/admin/accounts/events','/api/admin/accounts/operations','/api/admin/accounts/connectors','/api/admin/accounts/sessions'].includes(path))return {kind:'admin-accounts',privateHost:true};
   if(!privateHost&&path.startsWith('/api/')&&!MAIN.has(host))return {kind:'reject',status:404};
   if(MAIN.has(host))return {kind:'legacy',privateHost:false};
   let app=PUBLIC.get(host),prefix='';

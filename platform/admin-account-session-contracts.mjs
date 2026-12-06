@@ -25,11 +25,12 @@ export function productConnectorCapabilities(connector) {
       ? 'Sensitive product requests check session membership; independent bearer-token consumers may retain access until token expiry.'
       : 'Previously issued access tokens or independent product cookies may remain usable until expiry.'};
 }
-export function productActionConfirmation(action, email, product) {
+export function productActionConfirmation(action, email, product, sessionId) {
   if (!Object.hasOwn(PRODUCT_ACCOUNT_ACTIONS, action) || typeof email !== 'string' || !email || !PRODUCT.test(product || '')) fault('INVALID_ACCOUNT_ACTION');
-  return PRODUCT_ACCOUNT_ACTIONS[action].prefix + ' ' + email + ' ON ' + product;
+  if (action === 'sign_out_session' && !UUID.test(sessionId || '')) fault('SESSION_REQUIRED');
+  return PRODUCT_ACCOUNT_ACTIONS[action].prefix + ' ' + email + ' ON ' + product + (action === 'sign_out_session' ? ' SESSION ' + sessionId.toLowerCase() : '');
 }
-export function validateProductAccountAction({body, actor, connector, account, sessions = []}) {
+export function validateProductAccountAction({body, actor, connector, account, sessions = [], priorOperation = null}) {
   if (!ROLES.has(actor?.role) || typeof actor.email !== 'string' || !actor.email.trim()) fault('ACCOUNT_OPERATOR_REQUIRED',403);
   const coverage = productConnectorCapabilities(connector);
   if (coverage.status !== 'verified') fault('PRODUCT_CONNECTOR_UNAVAILABLE',503);
@@ -39,17 +40,24 @@ export function validateProductAccountAction({body, actor, connector, account, s
   if (account.owner === true || OWNER_EMAILS.has(account.email.trim().toLowerCase())) fault('OWNER_ACCOUNT_PROTECTED',403);
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
   if (reason.length < 10 || reason.length > 500) fault('AUDIT_REASON_REQUIRED');
-  if (body.confirmation !== productActionConfirmation(body.action,account.email.trim(),coverage.product)) fault('EXACT_PRODUCT_ACCOUNT_CONFIRMATION_REQUIRED');
+  if (body.confirmation !== productActionConfirmation(body.action,account.email.trim(),coverage.product,body.session_id)) fault('EXACT_PRODUCT_ACCOUNT_CONFIRMATION_REQUIRED');
   let sessionId = null;
   if (body.action === 'sign_out_session') {
     if (!UUID.test(body.session_id || '')) fault('SESSION_REQUIRED');
-    const matching = sessions.filter(session => typeof session?.id === 'string' && typeof session.user_id === 'string' && session.id.toLowerCase() === body.session_id.toLowerCase() &&
-      session.user_id.toLowerCase() === body.user_id.toLowerCase() && session.product === coverage.product);
-    if (matching.length !== 1) fault('PRODUCT_SESSION_MEMBERSHIP_UNCONFIRMED',409);
     sessionId = body.session_id.toLowerCase();
   } else if (body.session_id !== undefined && body.session_id !== null) fault('UNEXPECTED_SESSION_TARGET');
-  return Object.freeze({product:coverage.product, actor_email:actor.email.trim().toLowerCase(), target_user_id:body.user_id.toLowerCase(),
+  const operation = Object.freeze({product:coverage.product, actor_email:actor.email.trim().toLowerCase(), target_user_id:body.user_id.toLowerCase(),
     target_session_id:sessionId, action:body.action, reason, request_id:body.request_id.toLowerCase()});
+  if (priorOperation !== null) {
+    if (!sameProductOperation(priorOperation, operation) || priorOperation.status !== 'succeeded') fault('OPERATION_CONFLICT_OR_UNCONFIRMED',409);
+    return operation;
+  }
+  if (sessionId) {
+    const matching = sessions.filter(session => typeof session?.id === 'string' && typeof session.user_id === 'string' && session.id.toLowerCase() === sessionId &&
+      session.user_id.toLowerCase() === body.user_id.toLowerCase() && session.product === coverage.product);
+    if (matching.length !== 1) fault('PRODUCT_SESSION_MEMBERSHIP_UNCONFIRMED',409);
+  }
+  return operation;
 }
 export function productSessionRecord(record, {product,userId}) {
   if (!PRODUCT.test(product || '') || !UUID.test(userId || '') || !record || !UUID.test(record.id || '') || typeof record.user_id !== 'string' || record.user_id.toLowerCase() !== userId.toLowerCase() || record.product !== product) return null;

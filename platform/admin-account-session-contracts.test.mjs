@@ -6,7 +6,7 @@ const connector={product:'adigun-simulator',label:'Simulator',configured:true,ve
 const account={id:user,product:connector.product,email:'test@example.test',verifiedMembership:true};
 const actor={role:'Operator',email:'operator@example.test'};
 const sessions=[{id:session,user_id:user,product:connector.product}];
-const body=action=>({product:connector.product,user_id:user,request_id:request,action,reason:'Isolated test identity review',confirmation:productActionConfirmation(action,account.email,connector.product),...(action==='sign_out_session'?{session_id:session}:{})});
+const body=action=>({product:connector.product,user_id:user,request_id:request,action,reason:'Isolated test identity review',confirmation:productActionConfirmation(action,account.email,connector.product,session),...(action==='sign_out_session'?{session_id:session}:{})});
 const validate=(action,overrides={})=>validateProductAccountAction({body:body(action),actor,account,connector,sessions,...overrides});
 test('connector verification and native scope fail closed without provider/name inference',()=>{
  for(const c of [null,{}, {...connector,verified:false},{...connector,configured:false},{...connector,scope:'shared-auth'},{...connector,scope:'cookie'}]){
