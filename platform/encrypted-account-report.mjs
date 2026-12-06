@@ -51,7 +51,7 @@ const timestamp=value=>{
  return new Date(value).toISOString();
 };
 async function boundedResponse(response){
- if(!response.ok||Number(response.headers.get('content-length')||0)>131072)throw Error('PROVIDER_READ_UNAVAILABLE');
+ if(!response.ok||Number(response.headers.get('content-length')||0)>131072){await response.body?.cancel().catch(()=>{});throw Error('PROVIDER_READ_UNAVAILABLE');}
  const reader=response.body?.getReader();if(!reader)throw Error('PROVIDER_READ_UNAVAILABLE');
  const chunks=[];let bytes=0;
  try{for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>131072)throw Error();chunks.push(value);}return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
