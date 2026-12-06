@@ -1,4 +1,4 @@
-(()=>{'use strict';if(document.querySelector('.hb-platform-bar'))return;
+(()=>{'use strict';if(document.documentElement.dataset.hbAdminShell==='true')return;if(document.querySelector('.hb-platform-bar'))return;
 const domain='hephzibahbehulah.com',isPrivate=document.documentElement.dataset.hbPrivate==='true'||location.hostname==='admin.'+domain,isCyber=location.hostname==='cyber.'+domain||location.pathname.startsWith('/cyber/');
 const productName=isPrivate?(location.pathname.includes('cyber-os')?'ADIGUN Cyber OS':location.pathname.includes('tools')?'ADIGUN Tool Lab':'ADIGUN Control'):isCyber?'ADIGUN Cyber OS':'Intelligence Portfolio';
 const make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};

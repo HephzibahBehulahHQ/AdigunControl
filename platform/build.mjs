@@ -14,7 +14,7 @@ copy('cyber-os', 'cyber-os');
 copy('apps/cyber-os', 'cyber-os');
 copySharedAssets(root, destination);
 
-for (const file of ['platform.js', 'admin-workspace.js', 'platform.css', 'experience.js', 'experience.css', 'admin-session-indicator.js', 'admin-security-ui.js', 'admin-accounts-ui.js']) {
+for (const file of ['admin-shell.js', 'admin-shell.css', 'platform.js', 'admin-workspace.js', 'platform.css', 'experience.js', 'experience.css', 'admin-session-indicator.js', 'admin-security-ui.js', 'admin-accounts-ui.js']) {
   copy('platform/' + file, '_hb/' + file);
 }
 for (const file of ['hb-logo.svg', 'hephzibah-behulah-official.jpg']) copy('packages/shared-ui/assets/' + file, '_hb/' + file);
@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(destination, '_hb/status-build.json'), JSON.stringify
 for (const entry of ['admin.html', 'admin-tools.html', 'cyber-os/index.html', '_hb/operations/index.html']) {
   const html = fs.readFileSync(path.join(destination, entry), 'utf8');
   const base = new URL(entry, 'https://admin.invalid/');
-  for (const [, reference] of html.matchAll(/<(?:script|link|img|video|source)[^>]*?(?:src|href)="([^"]+)"/gi)) {
+  for (const [, reference] of html.matchAll(/<(?:script|link|img|video|source)\b[^>]*?\b(?:src|href)="([^"]+)"/gi)) {
     const url = new URL(reference, base);
     if (url.origin !== base.origin) continue;
     if (!fs.statSync(path.join(destination, decodeURIComponent(url.pathname)), {throwIfNoEntry: false})?.isFile()) {

@@ -16,7 +16,10 @@ const reply=(status,message)=>new Response(message,{status,headers:{'content-typ
 
 const operationsAssets = new Set([
   '/_hb/operations/index.html', '/_hb/operations/operations.css',
-  '/_hb/operations/operations.js', '/_hb/admin-cinema/hb-mark.png'
+  '/_hb/operations/operations.js', '/_hb/operations/operations-model.js',
+  '/_hb/admin-shell.js', '/_hb/admin-shell.css', '/_hb/admin-cinema/hb-mark.png',
+  '/_hb/language-system.js', '/_hb/data/translations/en.json', '/_hb/data/translations/de.json',
+  '/_hb/data/translations/yo.json', '/_hb/data/translations/pid.json'
 ]);
 const operationsCsp = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'",
@@ -52,7 +55,7 @@ export function resolveRoute(url){
   let decoded;try{decoded=decodeURIComponent(path);}catch{return {kind:'reject',status:400};}
   if(decoded.includes('\\')||decoded.split('/').some(x=>x==='..'||x==='.')||decoded.includes('\0')||decoded.startsWith('/_apps/'))return {kind:'reject',status:404};
   const privateHost=PRIVATE.has(host);
-  if(!privateHost&&/^\/_hb\/(?:admin-cinema|operations)(?:\/|$)/.test(decoded))return {kind:'reject',status:404};
+  if(!privateHost&&(/^\/_hb\/(?:admin-cinema|operations)(?:\/|$)/.test(decoded)||/^\/_hb\/admin-shell\.(?:js|css)$/.test(decoded)))return {kind:'reject',status:404};
   if(!privateHost&&(decoded.startsWith('/api/admin/')||['/admin','/admin/','/admin.html','/admin-tools.html','/api/automation/demo'].includes(decoded)))return {kind:'reject',status:404};
   if(!privateHost&&path.startsWith('/api/member/'))return {kind:'member',privateHost:false};
   if(!privateHost&&['/account','/account/','/account.html'].includes(path))return {kind:'account',privateHost:false};
