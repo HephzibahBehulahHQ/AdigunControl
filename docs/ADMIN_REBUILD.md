@@ -48,3 +48,9 @@ PRs and main retain full validation; duplicate codex branch-push validation is r
 The existing repository workflow validates and builds; it is not itself a production publisher. Keep production and preview separate. Before publishing, verify the actual serving Worker, active build identity, Access policies and current bindings/vars/secret names through authorized read-only inspection. Preserve all existing configuration values and routes; an unrouted generated file is not proof of live configuration parity. Do not attach domains, change DNS, expose workers.dev/version previews, or invent a second deployment writer.
 
 Do the private preview and authenticated owner acceptance before any production promotion. Report an unavailable deployment connection as a blocker rather than declaring the UI live. This change contains no deployment, binding, route, budget, billing or secret changes.
+
+## Separate deployment proposals
+
+The generated production proposal keeps the existing Sandbox class and omits the preview-only approval ledger, its migration and audit-account variable. Preview retains these existing capabilities. Both proposals preserve Worker-first private asset handling and disable public Worker/version URLs. Generating either proposal does not deploy it or prove provider parity.
+
+Read-only main workflow run 47654398765 verified distinct existing Sandbox namespaces and matching container application identity, namespace and scheduling policy. Preview migration/binding parity matched. The provider did not return active asset routing metadata; this remains unconfirmed. The raw preview source intentionally differs from production and must not be published there. Authenticated protected-preview acceptance remains required before production.
