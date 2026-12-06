@@ -19,8 +19,11 @@ test('denied, wrong paths, oversized and unavailable ciphertext stop with bounde
  }
  let called=false;await assert.rejects(awaitCiphertextPacket({context,githubToken:'',fetcher:async()=>{called=true;}}));assert.equal(called,false);
 });
-test('public artifact scope and job controller cannot install, deploy or read provider secrets',async()=>{
- const source=await readFile(new URL('./admin-provider-handoff-job.mjs',import.meta.url),'utf8'),workflow=await readFile(new URL('../.github/workflows/admin-provider-private-handoff.yml',import.meta.url),'utf8');
+test('installer publishes only its public recipient and isolates provider credentials from transport',async()=>{
+ const source=await readFile(new URL('./admin-provider-handoff-job.mjs',import.meta.url),'utf8'),workflow=await readFile(new URL('../.github/workflows/admin-provider-install.yml',import.meta.url),'utf8');
  assert.doesNotMatch(source,/api\.supabase\.com|read_only:false|spawn\(|execFile\(/);assert.match(source,/openCanonicalMigration/);assert.match(source,/fs\.unlink\(privateKeyPath\)/);assert.match(source,/mode:0o600,flag:'wx'/);
- assert.match(workflow,/public-provider-handoff\/recipient.json/);assert.doesNotMatch(workflow,/secrets\.|SUPABASE|private-provider-handoff\/|canonical-migration.sql|wrangler|npm install/);assert.match(workflow,/contents: read/);
+ const artifact=workflow.slice(workflow.indexOf('- name: Publish only public recipient'),workflow.indexOf('- name: Install exact reviewed'));
+ const receive=workflow.slice(workflow.indexOf('- name: Receive exact private packet'),workflow.indexOf('- name: Apply exact scoped adapter'));
+ assert.match(artifact,/upload-artifact@v4/);assert.match(artifact,/public-provider-handoff\/recipient.json/);assert.doesNotMatch(artifact,/secrets\.|SUPABASE|private-provider-handoff\/|canonical-migration.sql/);
+ assert.match(receive,/admin-provider-handoff-job.mjs await/);assert.doesNotMatch(receive,/secrets\.|SUPABASE/);assert.match(workflow,/contents: read/);
 });
