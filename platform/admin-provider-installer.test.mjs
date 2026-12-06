@@ -6,7 +6,7 @@ import path from 'node:path';
 import {ACCOUNT_PROVIDER_INVENTORY_SQL,ACCOUNT_MIGRATION_HISTORY_SQL,ACCOUNT_MIGRATION_TARGET_SQL,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL} from './admin-account-provider-readiness.mjs';
 import {SYNTHETIC_CLEANUP_VISIBILITY_SQL} from './admin-provider-hosted-acceptance.mjs';
 import {installerGate,installationTransaction,VENDOR_HISTORY_FINGERPRINT_SQL} from './admin-provider-install-sql.mjs';
-import {installerClients,executeProviderInstaller} from './admin-provider-installer.mjs';
+import {installerClients,executeProviderInstaller,boundedProviderDiagnostic} from './admin-provider-installer.mjs';
 const ready={readOnly:true,credentialAvailable:true,functionMetadataObserved:true,functionAuthSettingKnown:true,functionImportMapSettingKnown:true,functionSourceIdentityObserved:true,offlinePackageCompatible:true,schemaMetadataObserved:true,nativeMembershipTablesObserved:true,nativeSessionGuardsObserved:true,nativeCloudPolicyMarkersObserved:true,adapterRpcInventoryAbsent:true,productAuditColumnsAbsent:true,legacyAuditTableObserved:true,migrationHistoryPresent:true,migrationHistoryShapeCompatible:true,migrationTargetVersionChecked:true,simulatorBaselineHistoryChecked:true,simulatorBaselineUntracked:true,adapterRpcInventoryPartial:false,productAuditColumnsPartial:false,migrationTargetVersionPresent:false,simulatorBaselineHistoryPartial:false,simulatorBaselineVersionsPresent:false,simulatorBaselineNameMismatch:false};
 test('installer accepts only verified first install with explicitly preserved manual baseline',()=>{
  installerGate(ready);
@@ -58,4 +58,15 @@ test('actual release preflight rejects filtered generic cleanup visibility befor
  assert.equal(calls.some(({url})=>url.pathname.includes('/auth/')||url.pathname.endsWith('/api-keys')),false);
  assert.ok(calls.filter(({url})=>url.pathname.endsWith('/database/query')).every(({init})=>JSON.parse(init.body).query===SYNTHETIC_CLEANUP_VISIBILITY_SQL));
  assert.doesNotMatch(SYNTHETIC_CLEANUP_VISIBILITY_SQL,/\bfrom\s+(?:auth\.|public\.|adigun_simulator_private\.)/i);
+});
+
+test('provider diagnostic emits only fixed HTTP, SQLSTATE and classifiers, never raw values',async()=>{
+ const hidden='PRIVATE_SQL_SCHEMA_EMAIL_TOKEN_MUST_NOT_PRINT';
+ for(const body of [JSON.stringify({message:'Failed query: ERROR: 42703: '+hidden}),JSON.stringify({code:'42501',message:'must be owner of table '+hidden}),JSON.stringify({error:{code:'42804',message:hidden}})]){
+  const result=boundedProviderDiagnostic(400,body);assert.equal(result.providerHttpStatus,400);assert.ok(result.providerSqlState);assert.doesNotMatch(JSON.stringify(result),new RegExp(hidden));assert.equal(Object.keys(result).length,3);
+ }
+ assert.equal(boundedProviderDiagnostic(400,JSON.stringify({code:'TOKEN',message:hidden})).providerSqlState,null);
+ assert.equal(boundedProviderDiagnostic(400,JSON.stringify({message:'ERROR: 42703: '+hidden})).providerFailureClass,'undefined_column');
+ const clients=installerClients({token:'synthetic',fetcher:async()=>new Response(JSON.stringify({message:'ERROR: 42501: permission denied for schema '+hidden}),{status:400})});
+ await assert.rejects(clients.management('/database/query',{method:'POST',body:{query:'synthetic',read_only:false}}),error=>error.providerDiagnostic.providerSqlState==='42501'&&error.providerDiagnostic.providerFailureClass==='schema_permission_denied'&&!JSON.stringify(error).includes(hidden));
 });
