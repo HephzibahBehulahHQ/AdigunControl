@@ -26,7 +26,7 @@ function mount() {
   const header = make('header', undefined, 'hb-admin-top'); header.id = 'hb-admin-header';
   const toggle = button('☰', 'Open navigation'); toggle.className = 'hb-admin-menu'; toggle.setAttribute('aria-expanded', 'false');
   sidebar.id = 'hb-admin-navigation'; toggle.setAttribute('aria-controls', sidebar.id);
-  const identity = link('', '/', 'hb-admin-identity'); identity.append(make('b', 'HB'), make('span', 'HEPHZIBAH BEHULAH'));
+  const identity = link('', '/', 'hb-admin-identity'); const mark = make('img'); mark.src = '/_hb/admin-cinema/hb-mark.png'; mark.alt = ''; mark.width = 44; mark.height = 30; identity.append(mark, make('span', 'HEPHZIBAH BEHULAH'));
   const scope = make('nav', undefined, 'hb-admin-brands'); scope.setAttribute('aria-label', 'Brand scope'); scope.setAttribute('translate', 'no');
   let brand = 'all';
   try { brand = new URLSearchParams(location.search).get('brand') || sessionStorage.getItem('hb-admin-brand') || 'all'; } catch {}
