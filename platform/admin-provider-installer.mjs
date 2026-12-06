@@ -1,0 +1,90 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
+import {createHash} from 'node:crypto';
+import {inspectAccountProvider} from './admin-account-provider-readiness.mjs';
+import {prepareAccountFunctionPackage} from './admin-account-deployment-package.mjs';
+import {installerGate,installationTransaction,VENDOR_HISTORY_FINGERPRINT_SQL} from './admin-provider-install-sql.mjs';
+import {existingApiCredentials,syntheticSessionAcceptance} from './admin-provider-hosted-acceptance.mjs';
+import {CANONICAL_MIGRATION_SHA256} from './admin-provider-private-handoff.mjs';
+import {adminReleaseEvidence} from './admin-preview-release.mjs';
+const PROJECT='vnckoocsookbaqalybje',FUNCTION='hb-admin-accounts',REPO='HephzibahBehulahHQ/AdigunControl';
+const fail=code=>{throw Object.assign(Error(code),{safeProviderInstallCode:code});};
+const requireGate=(value,code)=>{if(!value)fail(code);};
+async function responseBytes(response,limit=256*1024){
+ requireGate(response.ok,'PROVIDER_REQUEST_UNCONFIRMED');if(!response.body)return Buffer.alloc(0);const reader=response.body.getReader();let size=0;const chunks=[];
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;requireGate(size<=limit,'PROVIDER_RESPONSE_LIMIT');chunks.push(value);}return Buffer.concat(chunks);}catch{try{await reader.cancel();}catch{}fail('PROVIDER_REQUEST_UNCONFIRMED');}
+}
+export function installerClients({token,fetcher=fetch}){
+ requireGate(typeof token==='string'&&token.trim(),'PROVIDER_CREDENTIAL_UNAVAILABLE');
+ const management=async(endpoint,{method='GET',body,binary=false}={})=>{
+  const allowed=method==='GET'&&['/functions/'+FUNCTION,'/functions/'+FUNCTION+'/body','/api-keys'].includes(endpoint)||method==='POST'&&['/database/query','/database/query/read-only'].includes(endpoint);
+  requireGate(allowed,'PROVIDER_ENDPOINT_REJECTED');
+  const response=await fetcher('https://api.supabase.com/v1/projects/'+PROJECT+endpoint,{method,headers:{authorization:'Bearer '+token,accept:'application/json',...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(90000)});
+  const bytes=await responseBytes(response,binary?8*1024*1024:256*1024);if(binary)return bytes;if(!bytes.length)return null;try{return JSON.parse(bytes.toString('utf8'));}catch{fail('PROVIDER_RESPONSE_UNCONFIRMED');}
+ };
+ const project=async(endpoint,{method='GET',body,key,jwt,headers={}}={})=>{
+  requireGate(typeof key==='string'&&key&&['GET','POST','DELETE'].includes(method)&&(/^\/auth\/v1\/(?:admin\/users(?:\/[a-f0-9-]{36})?|token\?grant_type=password|user)$/.test(endpoint)||/^\/rest\/v1\/(?:rpc\/(?:hb_admin_simulator_capabilities|hb_admin_simulator_revoke|adigun_simulator_has_verified_product_session)|adigun_simulator_cloud_projects|hb_admin_operations\?id=eq\.[a-f0-9-]{36}&select=id,status,affected_sessions)$/.test(endpoint)),'PROJECT_ENDPOINT_REJECTED');
+  const response=await fetcher('https://'+PROJECT+'.supabase.co'+endpoint,{method,headers:{apikey:key,...(jwt?{authorization:'Bearer '+jwt}:{}),'content-type':'application/json',...headers},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(!response.ok){let providerCode;try{const bytes=await responseBytes(new Response(response.body,{status:200}),16384);const data=JSON.parse(bytes.toString('utf8'));if(['42501','23505'].includes(data.code))providerCode=data.code;}catch{}const error=Error('SYNTHETIC_PROVIDER_REQUEST_UNCONFIRMED');error.providerCode=providerCode;error.providerStatus=response.status;throw error;}
+  const bytes=await responseBytes(response);if(!bytes.length)return null;try{return JSON.parse(bytes.toString('utf8'));}catch{fail('PROJECT_RESPONSE_UNCONFIRMED');}
+ };
+ return {management,project};
+}
+async function currentMain({sha,githubToken,fetcher}){
+ requireGate(/^[a-f0-9]{40}$/.test(sha||'')&&typeof githubToken==='string'&&githubToken,'CURRENT_MAIN_UNCONFIRMED');
+ const response=await fetcher('https://api.github.com/repos/'+REPO+'/branches/main',{method:'GET',headers:{authorization:'Bearer '+githubToken,accept:'application/vnd.github+json','user-agent':'AdigunControl-Provider-Installer'},redirect:'error',signal:AbortSignal.timeout(15000)});const body=JSON.parse((await responseBytes(response)).toString('utf8'));requireGate(body.commit?.sha===sha,'CURRENT_MAIN_UNCONFIRMED');
+}
+async function capture({token,fetcher,directory}){
+ const evidence={};await fs.mkdir(directory,{mode:0o700});
+ const receipt=await inspectAccountProvider({token,fetcher,persistEvidence:async(name,value)=>{evidence[name]=value;await fs.writeFile(path.join(directory,name),JSON.stringify(value),{mode:0o600,flag:'wx'});}});
+ return {receipt,evidence};
+}
+function authIdentity(metadata){return {...Object.fromEntries(['id','slug','name','verify_jwt','import_map'].map(key=>[key,metadata[key]??null])),import_map_path:metadata.import_map_path||null};}
+async function historyFingerprint(management){const rows=await management('/database/query/read-only',{method:'POST',body:{query:VENDOR_HISTORY_FINGERPRINT_SQL,disable_statement_timeout:false}});requireGate(Array.isArray(rows)&&rows.length===1&&/^[a-f0-9]{32}$/.test(rows[0].history_fingerprint||''),'VENDOR_HISTORY_UNCONFIRMED');return rows[0].history_fingerprint;}
+export async function executeProviderInstaller({token,githubToken,sha,ref,repository,confirmation,rootDirectory,tempDirectory,supabaseCli,fetcher=fetch,run=adminReleaseEvidence.runPrivate,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}){
+ const state={providerWrites:false,migrationAttempted:false,migrationAppliedConfirmed:false,functionDeployAttempted:false,functionPublishedConfirmed:false,syntheticSessionTestsPassed:false,syntheticCleanupVerified:false,realUsersTargeted:false,keysGenerated:false,secretsMutated:false,authenticatedOwnerAcceptance:'required'};
+ try{
+  requireGate(ref==='refs/heads/main'&&repository===REPO&&confirmation==='INSTALL VERIFIED SIMULATOR SIGNOUT'&&[rootDirectory,tempDirectory,supabaseCli].every(value=>typeof value==='string'&&path.isAbsolute(value)),'INSTALL_CONTEXT_REJECTED');
+  await currentMain({sha,githubToken,fetcher});
+  const {management,project}=installerClients({token,fetcher});
+  const privateDirectory=await fs.mkdtemp(path.join(tempDirectory,'private-provider-install-'));await fs.chmod(privateDirectory,0o700);
+  const before=await capture({token,fetcher,directory:path.join(privateDirectory,'before')});installerGate(before.receipt);
+  const metadata=before.evidence['function-metadata.json'],source=await fs.readFile(path.join(tempDirectory,'private-provider-handoff/canonical-migration.sql'));
+  requireGate(createHash('sha256').update(source).digest('hex')===CANONICAL_MIGRATION_SHA256,'PRIVATE_PACKET_HASH_REJECTED');
+  const transaction=installationTransaction(source,before.evidence['schema-metadata.json']);
+  const history=await historyFingerprint(management),credentials=existingApiCredentials(await management('/api-keys'));
+  const backup=await management('/functions/'+FUNCTION+'/body',{binary:true});requireGate(backup.length>0,'FUNCTION_BACKUP_UNCONFIRMED');await fs.writeFile(path.join(privateDirectory,'existing-function.bin'),backup,{mode:0o600,flag:'wx'});
+  const tool=JSON.parse(await fs.readFile(path.resolve(supabaseCli,'../../package.json'),'utf8'));requireGate(tool.name==='supabase'&&tool.version==='2.67.1','SUPABASE_TOOL_VERSION_REJECTED');
+  const packageDirectory=path.join(privateDirectory,'function-package');await prepareAccountFunctionPackage({directory:packageDirectory,target:'production',metadata,sourceDirectory:path.join(rootDirectory,'platform')});
+  await currentMain({sha,githubToken,fetcher});
+  requireGate(isDeepStrictEqual(await management('/functions/'+FUNCTION),metadata),'FUNCTION_CHANGED_BEFORE_INSTALL');
+  state.providerWrites=true;state.migrationAttempted=true;
+  await management('/database/query',{method:'POST',body:{query:transaction,read_only:false,disable_statement_timeout:false}});
+  const installed=await capture({token,fetcher,directory:path.join(privateDirectory,'installed')});
+  requireGate(installed.receipt.nativeMembershipTablesObserved&&installed.receipt.nativeSessionGuardsObserved&&installed.receipt.nativeCloudPolicyMarkersObserved&&installed.receipt.adapterRpcInventoryComplete&&installed.receipt.adapterPrivilegeBoundaryObserved&&installed.receipt.productAuditColumnsObserved&&!installed.receipt.migrationTargetVersionPresent&&installed.receipt.simulatorBaselineUntracked&&!installed.receipt.simulatorBaselineHistoryPartial,'INSTALLED_SCHEMA_UNCONFIRMED');
+  requireGate(await historyFingerprint(management)===history,'VENDOR_HISTORY_CHANGED');
+  requireGate(isDeepStrictEqual(installed.evidence['schema-metadata.json'].functions.filter(row=>!row.adminOnly),before.evidence['schema-metadata.json'].functions.filter(row=>!row.adminOnly)),'NATIVE_GUARD_CHANGED');state.migrationAppliedConfirmed=true;
+  let capabilities;
+  for(let n=0;n<6;n++){try{capabilities=await project('/rest/v1/rpc/hb_admin_simulator_capabilities',{method:'POST',body:{},key:credentials.service,jwt:credentials.service});if(Array.isArray(capabilities)&&capabilities.length===1&&capabilities[0].version===1)break;}catch{}if(n<5)await sleep(2000);}
+  requireGate(Array.isArray(capabilities)&&capabilities.length===1&&capabilities[0].version===1&&capabilities[0].product==='adigun-simulator','CAPABILITY_RPC_UNCONFIRMED');
+  Object.assign(state,await syntheticSessionAcceptance({management,project,credentials,persistManifest:value=>fs.writeFile(path.join(privateDirectory,'synthetic-cleanup-manifest.json'),JSON.stringify(value),{mode:0o600})}));
+  await currentMain({sha,githubToken,fetcher});requireGate(isDeepStrictEqual(await management('/functions/'+FUNCTION),metadata),'FUNCTION_CHANGED_BEFORE_DEPLOY');requireGate(await historyFingerprint(management)===history,'VENDOR_HISTORY_CHANGED');
+  state.functionDeployAttempted=true;
+  try{await run({command:supabaseCli,args:['functions','deploy',FUNCTION,'--use-api','--project-ref',PROJECT,'--workdir',packageDirectory],cwd:rootDirectory,env:{...process.env,SUPABASE_ACCESS_TOKEN:token,CI:'true'},logPath:path.join(privateDirectory,'function-deploy.log')});}catch{fail('FUNCTION_DEPLOY_UNCONFIRMED');}
+  const after=await management('/functions/'+FUNCTION);requireGate(after.status==='ACTIVE'&&after.version>metadata.version&&after.ezbr_sha256!==metadata.ezbr_sha256&&isDeepStrictEqual(authIdentity(after),authIdentity(metadata)),'FUNCTION_PRESERVATION_UNCONFIRMED');
+  const denied=await fetcher('https://'+PROJECT+'.supabase.co/functions/v1/'+FUNCTION,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(20000)});requireGate([401,403].includes(denied.status),'FUNCTION_UNAUTHENTICATED_BOUNDARY_UNCONFIRMED');await denied.body?.cancel().catch(()=>{});
+  requireGate(await historyFingerprint(management)===history,'VENDOR_HISTORY_CHANGED');state.functionPublishedConfirmed=true;
+  return {...state,vendorHistoryUnchanged:true,existingManualBaselinePreserved:true,canonicalSourceHashVerified:true,adapterVersionVerified:true,existingFunctionAuthPreserved:true,existingFunctionBackupPrivate:true,rawLogsPublished:false,publicationReady:false};
+ }catch(error){if(error.acceptanceReceipt)Object.assign(state,error.acceptanceReceipt);const safe=Error(error.safeProviderInstallCode||'PROVIDER_INSTALL_UNCONFIRMED');safe.installReceipt={...state,error:safe.message,automaticRetry:false,rawLogsPublished:false};throw safe;}
+}
+if(process.argv[1]&&pathToFileURL(path.resolve(process.argv[1])).href===import.meta.url){
+ try{
+  const mode=process.argv[2];requireGate(process.argv.length===3&&['preflight','release'].includes(mode),'INSTALL_CONTEXT_REJECTED');
+  const rootDirectory=fileURLToPath(new URL('../',import.meta.url)),tempDirectory=process.env.RUNNER_TEMP;
+  requireGate(process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_REPOSITORY===REPO&&process.env.ADMIN_PROVIDER_INSTALL_CONFIRMATION==='INSTALL VERIFIED SIMULATOR SIGNOUT'&&path.isAbsolute(tempDirectory||''),'INSTALL_CONTEXT_REJECTED');
+  if(mode==='preflight'){await currentMain({sha:process.env.GITHUB_SHA,githubToken:process.env.GITHUB_TOKEN,fetcher:fetch});const directory=await fs.mkdtemp(path.join(tempDirectory,'provider-preflight-'));const before=await capture({token:process.env.SUPABASE_ACCESS_TOKEN,fetcher:fetch,directory:path.join(directory,'snapshot')});installerGate(before.receipt);console.log(JSON.stringify({preflightPassed:true,existingManualBaselinePreserved:true,providerWrites:false}));}
+  else console.log(JSON.stringify(await executeProviderInstaller({token:process.env.SUPABASE_ACCESS_TOKEN,githubToken:process.env.GITHUB_TOKEN,sha:process.env.GITHUB_SHA,ref:process.env.GITHUB_REF,repository:process.env.GITHUB_REPOSITORY,confirmation:process.env.ADMIN_PROVIDER_INSTALL_CONFIRMATION,rootDirectory,tempDirectory,supabaseCli:process.env.ADMIN_SUPABASE_CLI}),null,2));
+ }catch(error){console.error(JSON.stringify(error.installReceipt||{error:error.safeProviderInstallCode||'PROVIDER_INSTALL_PREFLIGHT_UNCONFIRMED',providerWrites:false,rawLogsPublished:false}));process.exitCode=1;}
+}
