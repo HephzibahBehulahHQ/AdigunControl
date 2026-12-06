@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {ACCOUNT_PROVIDER_INVENTORY_SQL,ACCOUNT_MIGRATION_HISTORY_SQL,ACCOUNT_MIGRATION_TARGET_SQL,inspectAccountProvider,summarizeAccountProviderInventory,summarizeMigrationHistory} from './admin-account-provider-readiness.mjs';
+import {ACCOUNT_PROVIDER_INVENTORY_SQL,ACCOUNT_MIGRATION_HISTORY_SQL,ACCOUNT_MIGRATION_TARGET_SQL,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL,summarizeSimulatorBaselineHistory,inspectAccountProvider,summarizeAccountProviderInventory,summarizeMigrationHistory} from './admin-account-provider-readiness.mjs';
 const privateValue='PRIVATE_PROVIDER_VALUE_NOT_TO_BE_PRINTED';
 function inventory({installed=true}={}){
  return {tables:['product_accounts','verified_sessions','admin_operations'].map(label=>({label,present:true,rowLevelSecurity:true})),
@@ -10,12 +10,13 @@ function inventory({installed=true}={}){
 }
 const metadata={id:privateValue,slug:'hb-admin-accounts',name:'hb-admin-accounts',status:'ACTIVE',version:7,verify_jwt:false,import_map:false,entrypoint_path:privateValue,ezbr_sha256:'b'.repeat(64)};
 const history=(present=false)=>({present,ordinaryTable:present,versionTextNotNull:present,statementsTextArray:present,nameText:present,versionPrimaryKey:present,unsupportedRequiredColumns:false});
-function fixture({functionResponse=()=>Response.json(metadata),schemaResponse=()=>Response.json([{inventory:inventory()}]),historyResponse=()=>Response.json([{history:history()}]),targetResponse=()=>Response.json([{target_version_present:false}])}={}){
+const baseline=()=>['cloud_storage','product_membership','verified_cloud_policy'].map(label=>({label,versionPresent:true,nameMatches:true,statementsRecorded:true}));
+function fixture({functionResponse=()=>Response.json(metadata),schemaResponse=()=>Response.json([{inventory:inventory()}]),historyResponse=()=>Response.json([{history:history()}]),targetResponse=()=>Response.json([{target_version_present:false}]),baselineResponse=()=>Response.json([{baseline:baseline()}])}={}){
  const calls=[],privateFiles=[];
  const fetcher=async(input,init)=>{
   const url=new URL(input);calls.push({url,init});assert.equal(url.hostname,'api.supabase.com');assert.equal(init.redirect,'error');assert.equal(init.headers.authorization,'Bearer '+privateValue);
   if(url.pathname==='/v1/projects/vnckoocsookbaqalybje/functions/hb-admin-accounts'){assert.equal(init.method,'GET');return functionResponse();}
-  assert.equal(url.pathname,'/v1/projects/vnckoocsookbaqalybje/database/query/read-only');assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.disable_statement_timeout,false);assert.deepEqual(Object.keys(body).sort(),['disable_statement_timeout','query']);if(body.query===ACCOUNT_PROVIDER_INVENTORY_SQL)return schemaResponse();if(body.query===ACCOUNT_MIGRATION_HISTORY_SQL)return historyResponse();assert.equal(body.query,ACCOUNT_MIGRATION_TARGET_SQL);return targetResponse();
+  assert.equal(url.pathname,'/v1/projects/vnckoocsookbaqalybje/database/query/read-only');assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.disable_statement_timeout,false);assert.deepEqual(Object.keys(body).sort(),['disable_statement_timeout','query']);if(body.query===ACCOUNT_PROVIDER_INVENTORY_SQL)return schemaResponse();if(body.query===ACCOUNT_MIGRATION_HISTORY_SQL)return historyResponse();if(body.query===ACCOUNT_MIGRATION_TARGET_SQL)return targetResponse();assert.equal(body.query,ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL);return baselineResponse();
  };
  return {calls,privateFiles,options:{token:privateValue,fetcher,persistEvidence:async(name,value)=>{privateFiles.push({name,value});}}};
 }
@@ -63,7 +64,7 @@ test('all five adapter RPCs and all three audit columns distinguish absent from 
 test('migration target metadata is queried only after verified existing history shape',async()=>{
  for(const value of [false,true]){
   const f=fixture({historyResponse:()=>Response.json([{history:history(true)}]),targetResponse:()=>Response.json([{target_version_present:value}])});const result=await inspectAccountProvider(f.options);
-  assert.equal(result.migrationHistoryShapeCompatible,true);assert.equal(result.migrationTargetVersionChecked,true);assert.equal(result.migrationTargetVersionPresent,value);assert.equal(f.calls.length,4);assert.equal(f.privateFiles.length,4);assert.equal(result.databaseWrites,false);
+  assert.equal(result.migrationHistoryShapeCompatible,true);assert.equal(result.migrationTargetVersionChecked,true);assert.equal(result.migrationTargetVersionPresent,value);assert.equal(f.calls.length,5);assert.equal(f.privateFiles.length,5);assert.equal(result.databaseWrites,false);
  }
  const missing=fixture();const result=await inspectAccountProvider(missing.options);assert.equal(result.migrationHistoryMetadataObserved,true);assert.equal(result.migrationHistoryPresent,false);assert.equal(result.migrationTargetVersionChecked,false);assert.equal(missing.calls.length,3);
 });
@@ -74,4 +75,14 @@ test('missing/unknown/incompatible history and denied target lookup never assume
  const g=fixture({historyResponse:()=>Response.json([{history:history(true)}]),targetResponse:()=>new Response(privateValue,{status:403})});const denied=await inspectAccountProvider(g.options);assert.equal(denied.error,'MIGRATION_TARGET_VERSION_UNAVAILABLE');assert.equal(denied.migrationTargetVersionChecked,false);assert.doesNotMatch(JSON.stringify(denied),new RegExp(privateValue));
  assert.doesNotMatch(ACCOUNT_MIGRATION_HISTORY_SQL,/pg_get_functiondef|select\s+statements\b/i);
  assert.equal(ACCOUNT_MIGRATION_TARGET_SQL,"select exists(select 1 from supabase_migrations.schema_migrations where version='20261206180000') as target_version_present");
+});
+
+test('Simulator baseline tracking is proven per canonical version/name, not borrowed from another product',async()=>{
+ const good=summarizeSimulatorBaselineHistory(baseline());assert.equal(good.simulatorBaselineVersionsPresent,true);assert.equal(good.simulatorBaselineNamesMatch,true);assert.equal(good.simulatorBaselineUntracked,false);
+ const missing=baseline().map(row=>({...row,versionPresent:false,nameMatches:false,statementsRecorded:false}));assert.equal(summarizeSimulatorBaselineHistory(missing).simulatorBaselineUntracked,true);assert.equal(summarizeSimulatorBaselineHistory(missing).simulatorBaselineHistoryPartial,false);
+ const partial=baseline();partial[0].versionPresent=false;assert.equal(summarizeSimulatorBaselineHistory(partial).simulatorBaselineHistoryPartial,true);
+ const mismatch=baseline();mismatch[0].nameMatches=false;assert.equal(summarizeSimulatorBaselineHistory(mismatch).simulatorBaselineNameMismatch,true);assert.equal(summarizeSimulatorBaselineHistory(mismatch).simulatorBaselineNamesMatch,false);
+ const noStatements=baseline();noStatements[1].statementsRecorded=false;assert.equal(summarizeSimulatorBaselineHistory(noStatements).simulatorBaselineStatementsRecorded,false);
+ const f=fixture({historyResponse:()=>Response.json([{history:history(true)}]),baselineResponse:()=>Response.json([{baseline:missing}])});const result=await inspectAccountProvider(f.options);assert.equal(result.simulatorBaselineHistoryChecked,true);assert.equal(result.simulatorBaselineUntracked,true);assert.equal(result.databaseWrites,false);assert.equal(result.readyForMutation,false);
+ assert.doesNotMatch(ACCOUNT_SIMULATOR_BASELINE_HISTORY_SQL,/select\s+(?:actual\.)?statements\b/i);
 });
