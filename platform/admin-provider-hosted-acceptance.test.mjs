@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomUUID} from 'node:crypto';
-import {syntheticSessionAcceptance,existingApiCredentials,verifiedSyntheticUser} from './admin-provider-hosted-acceptance.mjs';
+import {syntheticSessionAcceptance,existingApiCredentials,verifiedSyntheticUser,syntheticIdentityLookupSql,syntheticCleanupVerificationSql} from './admin-provider-hosted-acceptance.mjs';
 const nonce='a'.repeat(64),jwt=claims=>'header.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.fixture';
 const credentials={service:'test-service',public:'test-public'};
-function fixture({wrongCleanupIdentity=false,denySignup=false}={}){
+function fixture({wrongCleanupIdentity=false,denySignup=false,ignoreRequestedId=false,uncertainAfterCreate=false,filteredCleanup=false,filteredIdentityLookup=false}={}){
  const users=new Map(),sessions=new Map(),members=new Set(),audits=new Map(),deletes=[],calls=[],manifests=[];
  const error=code=>Object.assign(Error('synthetic provider rejection'),{providerCode:code});
  const project=async(path,options)=>{
   calls.push({path,method:options.method||'GET'});const body=options.body;
   if(path==='/auth/v1/admin/users'){
    if(denySignup)throw Error('synthetic unavailable');assert.ok(body.id);assert.equal(body.email_confirm,true);assert.ok(body.email.endsWith('@example.invalid'));assert.equal(body.app_metadata.hb_admin_acceptance,nonce);
-   const user={id:body.id,email:body.email,app_metadata:body.app_metadata,created_at:new Date().toISOString()};users.set(user.id,user);return user;
+   const user={id:ignoreRequestedId?randomUUID():body.id,email:body.email,app_metadata:body.app_metadata,created_at:new Date().toISOString()};users.set(user.id,user);if(uncertainAfterCreate)throw Error('Synthetic create response lost');return user;
   }
   if(path==='/auth/v1/token?grant_type=password'){
    const user=[...users.values()].find(user=>user.email===body.email);assert.ok(user);const id=randomUUID();sessions.set(id,{id,user});return {access_token:jwt({sub:user.id,session_id:id}),refresh_token:'never-return-refresh-fixture'};
@@ -36,7 +36,8 @@ function fixture({wrongCleanupIdentity=false,denySignup=false}={}){
   const sql=options.body.query;assert.ok(['/database/query','/database/query/read-only'].includes(path));
   if(sql.includes('insert into adigun_simulator_private.product_accounts')){for(const [id,session]of sessions)if(sql.includes(id)&&sql.includes(session.user.id))members.add(id);return [];}
   if(sql.includes('delete from public.hb_admin_operations')){for(const id of audits.keys())if(sql.includes(id))audits.delete(id);return [];}
-  if(sql.startsWith('select (not exists'))return [{clean:users.size===0&&members.size===0}];assert.fail('Unexpected synthetic SQL');
+  if(sql.includes('as cleanup_identity_visible')){assert.equal(path,'/database/query');assert.equal(options.body.read_only,true);return [{cleanup_identity_visible:!filteredIdentityLookup,unproven_reserved_email_present:false,accounts:filteredIdentityLookup?[]:[...users.values()]}];}
+  if(sql.includes('as cleanup_visible')){assert.equal(path,'/database/query');assert.equal(options.body.read_only,true);return [{cleanup_visible:!filteredCleanup,clean:filteredCleanup||users.size===0&&members.size===0&&audits.size===0}];}assert.fail('Unexpected synthetic SQL');
  };
  return {users,sessions,members,audits,deletes,calls,options:{management,project,credentials,nonce,persistManifest:async value=>manifests.push(structuredClone(value))}};
 }
@@ -51,4 +52,15 @@ test('existing keys must have explicit legacy role and synthetic identities requ
  const key=role=>'eyJhbGciOiJIUzI1NiJ9.'+Buffer.from(JSON.stringify({role})).toString('base64url')+'.signature';assert.deepEqual(existingApiCredentials([{name:'service_role',api_key:key('service_role')},{name:'anon',api_key:key('anon')}]),{service:key('service_role'),public:key('anon')});
  assert.throws(()=>existingApiCredentials([{name:'service_role',api_key:key('anon')} ]));
  assert.throws(()=>verifiedSyntheticUser({id:randomUUID(),email:'other@example.invalid',app_metadata:{hb_admin_acceptance:nonce},created_at:new Date().toISOString()},{email:'test@example.invalid',nonce,started:Date.now()}));
+});
+
+test('returned fresh ID may differ from requested ID and is persisted/cleaned without orphaning it',async()=>{
+ const f=fixture({ignoreRequestedId:true});const result=await syntheticSessionAcceptance(f.options);assert.equal(result.syntheticCleanupVerified,true);assert.equal(f.users.size,0);assert.equal(f.deletes.length,2);
+ const lost=fixture({ignoreRequestedId:true,uncertainAfterCreate:true});await assert.rejects(syntheticSessionAcceptance(lost.options),error=>error.acceptanceReceipt.syntheticCleanupVerified===true&&error.acceptanceReceipt.syntheticSessionTestsPassed===false);assert.equal(lost.users.size,0);assert.equal(lost.deletes.length,1);
+});
+test('RLS-filtered identity/count evidence never becomes a clean claim',async()=>{
+ const filtered=fixture({filteredCleanup:true});await assert.rejects(syntheticSessionAcceptance(filtered.options),error=>error.acceptanceReceipt.syntheticCleanupVerified===false);
+ const invisible=fixture({filteredIdentityLookup:true});await assert.rejects(syntheticSessionAcceptance(invisible.options),error=>error.acceptanceReceipt.syntheticCleanupVerified===false);assert.equal(invisible.deletes.length,0);
+ const lookup=syntheticIdentityLookupSql([{email:'hb-admin-'+nonce.slice(0,32)+'-0@example.invalid'}],nonce,Date.now());assert.match(lookup,/raw_app_meta_data/);assert.match(lookup,/cleanup_identity_visible/);assert.match(lookup,/row_security_active/);assert.match(lookup,/unproven_reserved_email_present/);
+ const check=syntheticCleanupVerificationSql([randomUUID()],[randomUUID()]);assert.match(check,/cleanup_visible/);assert.match(check,/transaction_read_only/);assert.match(check,/row_security_active/);
 });
