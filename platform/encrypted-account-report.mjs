@@ -38,12 +38,29 @@ export const VISIBILITY_SQL=`select pg_catalog.jsonb_build_object(
 export function usersQuery(request){
  const {selectors,nonce}=request;
  if(!Array.isArray(selectors)||selectors.length<1||selectors.length>2||selectors.some(s=>!hex.test(s))||!hex.test(nonce||''))reject();
- return `select id::text as id,email,created_at,email_confirmed_at,last_sign_in_at,is_anonymous,banned_until,raw_app_meta_data->>'provider' as provider from auth.users where email is not null and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.lower(pg_catalog.btrim(email))||':'||'${nonce}','UTF8')),'hex') in (${selectors.map(s=>"'"+s+"'").join(',')}) order by id limit 3`;
+ return `with proof as (${VISIBILITY_SQL}), guard as (
+ select (visibility->>'role'='supabase_read_only_user'
+  and visibility->'readOnly'='true'::jsonb and visibility->'authUsage'='true'::jsonb
+  and visibility->'usersPresent'='true'::jsonb and visibility->'usersSelect'='true'::jsonb
+  and visibility->'usersRlsActive'='false'::jsonb and visibility->'usersColumns'='true'::jsonb) as users_visible from proof
+ ), matches as (
+ select id::text as id,email,created_at,email_confirmed_at,last_sign_in_at,is_anonymous,banned_until,raw_app_meta_data->>'provider' as provider
+ from auth.users cross join guard where guard.users_visible and email is not null
+ and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.lower(pg_catalog.btrim(email))||':'||'${nonce}','UTF8')),'hex') in (${selectors.map(s=>"'"+s+"'").join(',')}) order by id limit 3
+ ) select guard.users_visible,coalesce((select pg_catalog.jsonb_agg(pg_catalog.to_jsonb(matches) order by matches.id) from matches),'[]'::jsonb) as accounts from guard`;
 }
 export function auditQuery(accounts){
  if(!Array.isArray(accounts)||accounts.length>2||accounts.some(a=>!uuid.test(a.id)))reject();
  const where=accounts.length?`payload->>'actor_id' in (${accounts.map(a=>"'"+a.id+"'").join(',')})`:'false';
- return `select payload->>'action' as action,created_at from auth.audit_log_entries where ${where} order by created_at desc limit 20`;
+ return `with proof as (${VISIBILITY_SQL}), guard as (
+ select (visibility->>'role'='supabase_read_only_user'
+  and visibility->'readOnly'='true'::jsonb and visibility->'authUsage'='true'::jsonb
+  and visibility->'auditPresent'='true'::jsonb and visibility->'auditSelect'='true'::jsonb
+  and visibility->'auditRlsActive'='false'::jsonb and visibility->'auditColumns'='true'::jsonb) as audit_visible from proof
+ ), matches as (
+ select payload->>'actor_id' as actor_id,payload->>'action' as action,created_at from auth.audit_log_entries cross join guard
+ where guard.audit_visible and ${where} order by created_at desc nulls last limit 20
+ ) select guard.audit_visible,coalesce((select pg_catalog.jsonb_agg(pg_catalog.to_jsonb(matches) order by matches.created_at desc nulls last) from matches),'[]'::jsonb) as events from guard`;
 }
 const timestamp=value=>{
  if(value===null)return null;
@@ -68,18 +85,29 @@ export async function collectReport(request,{token,fetcher=fetch}={}){
   failure='auth_visibility_unproven';
   if(visibility?.role!=='supabase_read_only_user'||visibility.readOnly!==true||visibility.authUsage!==true||visibility.usersPresent!==true||visibility.usersSelect!==true||visibility.usersRlsActive!==false||visibility.usersColumns!==true)return {...report,reason:failure};
   failure='targeted_auth_read_unavailable';
-  const records=await query(usersQuery(request));if(!Array.isArray(records)||records.length>2)throw Error();
-  const seen=new Set();
+  const guarded=await query(usersQuery(request));
+  if(!Array.isArray(guarded)||guarded.length!==1||guarded[0]?.users_visible!==true){return {...report,reason:'auth_visibility_unproven'};}
+  const records=guarded[0].accounts;if(!Array.isArray(records)||records.length>2)throw Error();
+  const seen=new Set(),seenIds=new Set();
   const accounts=records.map(record=>{
    if(!record||!uuid.test(record.id)||typeof record.email!=='string'||record.email.length>320||!record.email.includes('@')||!(record.is_anonymous===null||typeof record.is_anonymous==='boolean'))throw Error();
-   const index=request.selectors.indexOf(fingerprintEmail(record.email,request.nonce));if(index<0||seen.has(index))throw Error();seen.add(index);
+   const index=request.selectors.indexOf(fingerprintEmail(record.email,request.nonce));if(index<0||seen.has(index)||seenIds.has(record.id.toLowerCase()))throw Error();seen.add(index);seenIds.add(record.id.toLowerCase());
    return {label:'account_'+(index+1),email:record.email,id:record.id,createdAt:timestamp(record.created_at),emailConfirmedAt:timestamp(record.email_confirmed_at),lastSignInAt:timestamp(record.last_sign_in_at),anonymous:record.is_anonymous,bannedUntil:timestamp(record.banned_until),canonicalProvider:providers.has(record.provider)?record.provider:'unknown'};
   });
   report.accounts=accounts;report.status='complete';delete report.reason;
   if(request.includeAudit){
    report.audit={status:'unavailable',events:[]};
    if(visibility.auditPresent===true&&visibility.auditSelect===true&&visibility.auditRlsActive===false&&visibility.auditColumns===true){
-    try{const events=await query(auditQuery(accounts));if(!Array.isArray(events)||events.length>20)throw Error();report.audit={status:'complete',events:events.map(event=>({action:actions.has(event.action)?event.action:'other',createdAt:timestamp(event.created_at)}))};}catch{/* Optional audit stays explicitly unavailable. */}
+    try{
+     const actors=new Map(accounts.map(account=>[account.id.toLowerCase(),account.label]));
+     if(actors.size!==accounts.length)throw Error();
+     const guardedAudit=await query(auditQuery(accounts));if(!Array.isArray(guardedAudit)||guardedAudit.length!==1||guardedAudit[0]?.audit_visible!==true)throw Error();
+     const events=guardedAudit[0].events;if(!Array.isArray(events)||events.length>20)throw Error();
+     report.audit={status:'complete',events:events.map(event=>{
+      if(!uuid.test(event.actor_id)||!actors.has(event.actor_id.toLowerCase()))throw Error();
+      return {accountLabel:actors.get(event.actor_id.toLowerCase()),action:actions.has(event.action)?event.action:'other',createdAt:timestamp(event.created_at)};
+     })};
+    }catch{/* Optional audit stays explicitly unavailable. */}
    }
   }
   return report;
