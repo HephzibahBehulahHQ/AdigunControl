@@ -82,6 +82,7 @@ export async function collectReport(request,{token,fetcher=fetch}={}){
  try{
   const rows=await query(VISIBILITY_SQL);if(!Array.isArray(rows)||rows.length!==1)throw Error();
   const visibility=rows[0]?.visibility;
+  report.visibility={roleConfirmed:visibility?.role==='supabase_read_only_user',readOnlyConfirmed:visibility?.readOnly===true,authUsageConfirmed:visibility?.authUsage===true,usersPresentConfirmed:visibility?.usersPresent===true,usersSelectConfirmed:visibility?.usersSelect===true,usersRlsClearConfirmed:visibility?.usersRlsActive===false,usersColumnsConfirmed:visibility?.usersColumns===true};
   failure='auth_visibility_unproven';
   if(visibility?.role!=='supabase_read_only_user'||visibility.readOnly!==true||visibility.authUsage!==true||visibility.usersPresent!==true||visibility.usersSelect!==true||visibility.usersRlsActive!==false||visibility.usersColumns!==true)return {...report,reason:failure};
   failure='targeted_auth_read_unavailable';

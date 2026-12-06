@@ -98,3 +98,10 @@ test('audit actors map strictly to private selector labels across two accounts a
 test('audit visibility is also re-proven in its own data statement, not inferred from a prior precheck',async()=>{
  const mock=provider([[{visibility}],guarded([user]),[{audit_visible:false,events:[]}]]);const report=await collectReport(base(),{token:'synthetic',fetcher:mock.fetcher});assert.equal(report.status,'complete');assert.equal(report.audit.status,'unavailable');assert.deepEqual(report.audit.events,[]);assert.match(auditQuery([user]),/guard\.audit_visible and payload/);assert.match(auditQuery([user]),/row_security_active/);
 });
+
+test('visibility diagnostics stay inside the encrypted report and identify an unproven gate without querying users',async()=>{
+ const request=base(),mock=provider([[{visibility:{...visibility,readOnly:false}}]]);
+ const result=await collectReport(request,{token:'synthetic-management-token',fetcher:mock.fetcher});
+ assert.equal(result.status,'unavailable');assert.equal(mock.calls.length,1);assert.equal(result.visibility.roleConfirmed,true);assert.equal(result.visibility.readOnlyConfirmed,false);assert.deepEqual(result.accounts,[]);
+ const envelope=encryptReport(result,request);assert.equal(JSON.stringify(envelope).includes('readOnlyConfirmed'),false);assert.equal(decrypt(envelope,request).visibility.readOnlyConfirmed,false);
+});
