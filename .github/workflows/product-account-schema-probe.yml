@@ -1,0 +1,34 @@
+name: Validate proposed product account schema with forced rollback
+on:
+  push:
+    branches: [main]
+    paths:
+      - platform/product-account-schema-probe.mjs
+      - platform/product-account-schema-probe.test.mjs
+      - platform/product-account-prototype/adigunoscilloscope.sql
+      - .github/workflows/product-account-schema-probe.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: independent-product-account-schema-probe
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: supabase
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate fixed source and unconditional rollback boundaries
+        run: node --test platform/product-account-schema-probe.test.mjs
+      - name: Execute isolated schema probe and verify rollback
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node platform/product-account-schema-probe.mjs
