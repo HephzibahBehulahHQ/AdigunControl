@@ -1,0 +1,33 @@
+name: Inspect static product account infrastructure (read only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - platform/product-account-infrastructure-preflight.mjs
+      - platform/product-account-infrastructure-preflight.test.mjs
+      - .github/workflows/product-account-infrastructure-preflight.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: static-product-account-infrastructure-inspection
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: supabase
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate metadata-only boundaries
+        run: node --test platform/product-account-infrastructure-preflight.test.mjs
+      - name: Inspect fixed proposed product account names without user data or secrets
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: node platform/product-account-infrastructure-preflight.mjs
