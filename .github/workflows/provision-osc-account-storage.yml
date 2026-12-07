@@ -1,0 +1,43 @@
+name: Provision independent Oscilloscope account storage
+on:
+  push:
+    branches: [main]
+    paths:
+      - platform/provision-osc-account-storage.mjs
+      - platform/provision-osc-account-storage.test.mjs
+      - .github/workflows/provision-osc-account-storage.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: independent-oscilloscope-account-provisioning
+  cancel-in-progress: false
+jobs:
+  provision:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: supabase
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: controller
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: HephzibahBehulahHQ/AdigunOscilloscope
+          ref: 1e48e7844d3b1afa4f02c770a07bed98fed9f28c
+          path: product-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate scoped storage and secret boundaries
+        working-directory: controller
+        run: node --test platform/provision-osc-account-storage.test.mjs
+      - name: Provision only absent product keys and product-owned schema
+        working-directory: controller
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PRODUCT_SOURCE_ROOT: ${{ github.workspace }}/product-source
+        run: node platform/provision-osc-account-storage.mjs
