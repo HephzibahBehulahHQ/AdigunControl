@@ -12,12 +12,13 @@ async function fixture(change={}){
  const source=await readFile(new URL('./product-account-prototype/adigunoscilloscope.sql',import.meta.url),'utf8');
  await writeFile(join(sourceDirectory,'supabase/migrations/20261207000100_adigunoscilloscope_product_accounts.sql'),source);
  const calls=[],written=[],token='private-management-fixture';let secretsWritten=false;
- const old={name:'EXISTING_OTHER_PRODUCT_SECRET',digest:sha('private-existing-fixture')};
+ const old={name:'EXISTING_OTHER_PRODUCT_SECRET',value:sha('private-existing-fixture')};
  const fetcher=async(url,init)=>{
   const path=new URL(url).pathname;calls.push({path,init});assert.equal(new URL(url).origin,'https://api.supabase.com');assert.equal(init.redirect,'error');assert.equal(init.headers.authorization,'Bearer '+token);
   if(path.endsWith('/functions')){assert.equal(init.method,'GET');return Response.json(change.functionExists?[{slug:'adigunoscilloscope-accounts'}]:[]);}
   if(path.endsWith('/secrets')){
-   if(init.method==='GET')return Response.json([secretsWritten&&change.existingDrift?{...old,digest:sha('changed')}:old,...(secretsWritten?written.map(x=>({name:x.name,digest:sha(x.value)})):change.secretsExist?SECRET_NAMES.map(name=>({name,digest:sha(name)})):[])]);
+   if(init.method==='GET'&&change.invalidMetadata)return Response.json([{name:'NOT_A_PUBLIC_VALUE',value:'private-real-looking-plaintext'}]);
+   if(init.method==='GET')return Response.json([secretsWritten&&change.existingDrift?{...old,value:sha('changed')}:old,...(secretsWritten?written.map(x=>({name:x.name,value:sha(x.value)})):change.secretsExist?SECRET_NAMES.map(name=>({name,value:sha(name)})):[])]);
    assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.deepEqual(body.map(x=>x.name),SECRET_NAMES);assert.ok(body.every(x=>/^[a-f0-9]{72}$/.test(x.value)));
    if(change.secretDenied)return Response.json({message:token},{status:403});
    written.push(...body);secretsWritten=true;return Response.json({});
@@ -58,4 +59,8 @@ test('unexpected existing-secret drift blocks database work instead of repairing
 });
 test('database failure reports partial own setup honestly and never drops data or deletes secrets automatically',async()=>{
  const f=await fixture({sqlDenied:true});try{const r=await provision(f);assert.equal(r.newSecretsVerified,true);assert.equal(r.schemaInstallAttempted,true);assert.equal(r.schemaInstalledVerified,false);assert.equal(r.providerStatus,400);assert.equal(r.functionsDeployed,false);assert.ok(f.calls.every(c=>c.init.method!=='DELETE'));assert.ok(!JSON.stringify(r).includes('private SQL'));}finally{await f.cleanup();}
+});
+
+test('unknown secret metadata format is rejected without logging values or attempting any write',async()=>{
+ const f=await fixture({invalidMetadata:true});try{const r=await provision(f);assert.equal(r.error,'SECRET_METADATA_UNAVAILABLE');assert.equal(r.secretWriteAttempted,false);assert.equal(r.schemaInstallAttempted,false);assert.ok(!JSON.stringify(r).includes('private-real-looking-plaintext'));}finally{await f.cleanup();}
 });
