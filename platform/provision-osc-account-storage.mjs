@@ -18,7 +18,9 @@ async function boundedJSON(response){
 }
 function secretsMap(value){
  gate(Array.isArray(value),'SECRET_METADATA_UNAVAILABLE');const map=new Map();
- for(const row of value){gate(typeof row?.name==='string'&&row.name.length<=200&&/^[a-f0-9]{64}$/.test(row.digest||'')&&!map.has(row.name),'SECRET_METADATA_UNAVAILABLE');map.set(row.name,row.digest);}
+ // Supabase CLI v2.67.1 GetSecretDigests: GET SecretResponse.value is the SHA256 digest, not plaintext.
+ // Source: supabase/cli internal/secrets/list/list.go (official pinned CLI). POST value below is separately generated plaintext.
+ for(const row of value){const digest=row?.value;gate(typeof row?.name==='string'&&row.name.length<=200&&/^[a-f0-9]{64}$/.test(digest||'')&&!map.has(row.name),'SECRET_METADATA_UNAVAILABLE');map.set(row.name,digest);}
  return map;
 }
 export function storageInstallSQL(source,proofDigest){
