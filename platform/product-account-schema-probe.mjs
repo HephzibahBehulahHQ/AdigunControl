@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 const PROJECT='vnckoocsookbaqalybje';
-const SCHEMA_HASH='3dc387d7ef5526ce70f2909e359749947691cd41ebc30efcf2ce53c7b7b21e41';
+const SCHEMA_HASH='6c863141501c058011fe27245e71e43337a1a0dadc7b18bdf6855bcea7993f2c';
 const BASE='https://api.supabase.com/v1/projects/'+PROJECT;
 export const ABSENCE_SQL="select pg_catalog.to_regnamespace('adigunoscilloscope_private') is null as schema_absent, not exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and pg_catalog.left(p.proname,19)='adigunoscilloscope_') as functions_absent";
 export async function prototypeSource(){return readFile(new URL('./product-account-prototype/adigunoscilloscope.sql',import.meta.url),'utf8');}

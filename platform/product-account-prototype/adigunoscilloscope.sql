@@ -283,7 +283,7 @@ grant execute on function adigunoscilloscope_private.guest_trial_status(text,tex
 create function adigunoscilloscope_private.account_rate_limit(worker_proof text,bucket_name text)
 returns boolean language plpgsql volatile security definer set search_path = ''
 as $$
-declare minute_number bigint := pg_catalog.floor(extract(epoch from pg_catalog.clock_timestamp()) / 60)::bigint;
+declare current_minute bigint := pg_catalog.floor(extract(epoch from pg_catalog.clock_timestamp()) / 60)::bigint;
 declare count_hits integer;
 declare max_hits integer;
 begin
@@ -291,13 +291,13 @@ begin
      or bucket_name is null or bucket_name !~ '^(email:[a-f0-9]{64}|guest:edge-global|ip:edge-global)$' then return false; end if;
   max_hits := case when bucket_name like 'email:%' then 10 else 120 end;
   insert into adigunoscilloscope_private.account_rate_buckets as buckets(bucket_name,minute_number,hits)
-  values(bucket_name,minute_number,1)
+  values(bucket_name,current_minute,1)
   on conflict on constraint account_rate_buckets_pkey do update set hits = buckets.hits + 1
   returning hits into count_hits;
   -- Bounded housekeeping of throttle metadata, never guest/account/session records.
   delete from adigunoscilloscope_private.account_rate_buckets where ctid in (
     select expired.ctid from adigunoscilloscope_private.account_rate_buckets expired
-    where expired.minute_number < account_rate_limit.minute_number - 2 limit 200
+    where expired.minute_number < current_minute - 2 limit 200
   );
   return count_hits <= max_hits;
 end;
